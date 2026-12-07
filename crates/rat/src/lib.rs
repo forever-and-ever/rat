@@ -26,6 +26,8 @@ pub fn application_paths() -> Result<ApplicationPaths> {
     ApplicationPaths::claim(PRODUCT).map_err(Fault::Platform)
 }
 
+mod gui;
+
 /// Run one Rat command.
 ///
 /// # Errors
@@ -33,7 +35,7 @@ pub fn application_paths() -> Result<ApplicationPaths> {
 pub fn run() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
-        [] => println!("usage: rat [--version | mcp serve]"),
+        [] => return gui::run(inference::Unavailable),
         [argument] if argument == "--version" || argument == "-V" => {
             println!("rat {}", env!("CARGO_PKG_VERSION"));
         }

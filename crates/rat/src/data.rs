@@ -272,6 +272,10 @@ impl Data {
         }
     }
 
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn sandtable(&self, slug: &Slug) -> Sandtable {
         Sandtable {
             root: self.root.join(slug.as_str()),
@@ -307,6 +311,10 @@ pub struct Sandtable {
 }
 
 impl Sandtable {
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Find the newest Revision number, if the Sandtable exists.
     ///
     /// # Errors

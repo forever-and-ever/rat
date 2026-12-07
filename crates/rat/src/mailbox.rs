@@ -65,6 +65,10 @@ impl Mailbox {
         }
     }
 
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Fire a Flare, superseding this session's previous Flare.
     ///
     /// # Errors
