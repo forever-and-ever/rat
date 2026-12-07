@@ -1033,17 +1033,28 @@ fn random_dependencies(graph: &Graph) -> Vec<bool> {
     let mut random_dependent = vec![false; graph.nodes.len()];
     for &id in &graph.order {
         let node = &graph.nodes[id.0];
-        random_dependent[id.0] = matches!(
-            node.kind,
-            NodeKind::Random { .. }
-                | NodeKind::Observed {
-                    observations: Observations::Sparse(_),
-                    ..
-                }
-        ) || node
-            .dependencies
-            .iter()
-            .any(|dependency| random_dependent[dependency.0]);
+        random_dependent[id.0] = match &node.kind {
+            NodeKind::Constant(_)
+            | NodeKind::Observed {
+                observations: Observations::Dense(_),
+                ..
+            } => false,
+            NodeKind::Random { .. } => true,
+            NodeKind::Observed {
+                observations: Observations::Sparse(data),
+                ..
+            } => {
+                let count = node
+                    .plates
+                    .iter()
+                    .try_fold(1_usize, |n, p| n.checked_mul(graph.plates[p.0].extent));
+                count != Some(data.len())
+            }
+            NodeKind::Computed(_) => node
+                .dependencies
+                .iter()
+                .any(|dependency| random_dependent[dependency.0]),
+        };
     }
     random_dependent
 }

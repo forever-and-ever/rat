@@ -60,6 +60,31 @@ target reading[2, 1]
         x[i] = original;
         assert!((derivative - (above - below) / (2.0 * ε)).abs() < 2e-6);
     }
+
+    let ensemble = infer(
+        &graph,
+        Settings {
+            seed: 271,
+            chains: 2,
+            tune: 120,
+            draws: 24,
+            ..Settings::default()
+        },
+    )?;
+    assert_eq!(ensemble.chain_ends, [24, 48]);
+    let observed = ensemble.columns[4]
+        .chunks_exact(ensemble.draws)
+        .collect::<Vec<_>>();
+    assert!(observed[0].iter().chain(observed[3]).all(|&x| x == 0.0));
+    assert!(
+        observed[1]
+            .iter()
+            .all(|&x| x.to_bits() == 1.0_f64.to_bits())
+    );
+    let likelihood = ensemble
+        .log_likelihood
+        .ok_or(Error::InvalidGraph("missing likelihood"))?;
+    assert!(likelihood.iter().all(|x| x.is_finite()));
     Ok(())
 }
 
