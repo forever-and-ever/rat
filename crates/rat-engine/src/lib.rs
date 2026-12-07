@@ -3,7 +3,6 @@
 //! The language is specified in `docs/language.md` and the engine in
 //! `docs/engine.md`, both in the Rat repository.
 
-
 #[cfg(test)]
 mod canonical;
 pub mod check;
