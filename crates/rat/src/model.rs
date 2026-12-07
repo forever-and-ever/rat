@@ -63,7 +63,13 @@ pub fn adopt(
         reason.as_ref().map(RevisionReason::as_str),
     )
     .map_err(diagnostics)?;
-    let prepared = checked(table, &edited, head.attachments, Unpublished::new())?;
+    let prepared = checked(
+        table,
+        &edited,
+        head.attachments,
+        Unpublished::new(),
+        |_, errors| diagnostics(errors),
+    )?;
     let reason = match reason {
         Some(reason) => reason,
         None => RevisionReason::admit(gambit.description.as_str().to_owned(), "Revision reason")?,
@@ -91,10 +97,17 @@ pub(crate) fn checked(
     model: &Model,
     attachments: Bindings,
     pending: Unpublished,
+    report: impl FnOnce(&Model, Diagnostics) -> Fault,
 ) -> Result<CheckedRevision> {
-    check::check(model, &attachment_bytes(table, &attachments, &pending)?).map_err(diagnostics)?;
+    let printed = syntax::print(model);
+    let canonical = syntax::parse(&printed).map_err(diagnostics)?;
+    check::check(
+        &canonical,
+        &attachment_bytes(table, &attachments, &pending)?,
+    )
+    .map_err(|errors| report(&canonical, errors))?;
     Ok(CheckedRevision {
-        model: syntax::print(model),
+        model: printed,
         attachments,
         pending,
     })

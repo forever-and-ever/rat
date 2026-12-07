@@ -61,15 +61,15 @@ commands! {
     List: ("sandtable.list", Read, List, "List Sandtables and head Revision numbers."),
     Create: ("sandtable.create", Write, Create, concat!(
         "Create a Sandtable from a whole checked model; return its outline and initial Target readout. ",
-        "Question: 30 words; Gloss: 12; Warrant: 30; source label: 12, at most 5 per node; ",
+        "question: 30 words; gloss: 12; because: 30; source label: 12, at most 5 per node; ",
         "Omission: 15, at most 12 per model; Revision reason: 20. Each character cap is ten times the word cap; excess is refused."
     )),
     Read: ("model.read", Read, Read, "Read a Revision or its selected nodes. The default view is outline; source gives canonical text; nodes gives node statements and annotations."),
     History: ("model.history", Read, History, "List Revisions newest first: number, parent, author, time, and reason."),
     Diff: ("model.diff", Read, Diff, "Compare canonical text and attachment hashes between two Revisions of one Sandtable."),
     Patch: ("model.patch", Write, Patch, concat!(
-        "Apply all operations or none. Revision reason: 20 words; question and Warrant: 30 each; ",
-        "Gloss and source labels: 12 each; Omission: 15. At most 5 sources per node and 12 Omissions per model. ",
+        "Apply all operations or none. Revision reason: 20 words; question and because: 30 each; ",
+        "gloss and source labels: 12 each; omission: 15. At most 5 sources per node and 12 omissions per model. ",
         "Each character cap is ten times the word cap; excess is refused."
     )),
     Ask: ("belief.ask", Compute, Ask, "Read posterior quantities; empty queries read the Targets. Reports the route and reasons an Ensemble is suspect. whatif holds Gambit operations."),

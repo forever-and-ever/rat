@@ -68,9 +68,14 @@ impl Execute for Read {
         };
         let revision = sandtable.revision(number)?;
         let view = model::view(&revision, args.view, args.nodes.as_deref())?;
-        Projection::new(json!({
+        let projection = Projection::new(json!({
             "sandtable": args.sandtable, "revision": number, "view": view,
-        }))
+        }))?;
+        Ok(if matches!(args.view, ReadView::Outline) {
+            projection.with_outline("view")
+        } else {
+            projection
+        })
     }
 }
 
@@ -261,13 +266,13 @@ impl Execute for GambitRead {
             .collect();
         let (page, next) = page(&gambits, args.offset, args.limit)?;
         let gambits = page.iter().map(|gambit| {
-            let status = match language::check(&table, &head, &gambit.ops) {
-                Ok(_) => json!({ "status": if gambit.base == head.number { "current" } else { "reapplies" } }),
-                Err(error) => json!({ "status": "stale", "detail": error.public_message() }),
+            let (status, detail) = match language::check(&table, &head, &gambit.ops) {
+                Ok(_) => (if gambit.base == head.number { "current" } else { "reapplies" }, None),
+                Err(error) => ("stale", Some(error.public_message())),
             };
             json!({
                 "name": gambit.name, "description": gambit.description, "author": gambit.author,
-                "base": gambit.base, "visible": gambit.visible, "ops": gambit.ops, "check": status,
+                "base": gambit.base, "visible": gambit.visible, "ops": gambit.ops, "status": status, "detail": detail,
             })
         }).collect::<Vec<_>>();
         Projection::new(
@@ -312,8 +317,12 @@ impl Execute for EmptySight {
             .map(|slug| worker.data.sandtable(slug).marks())
             .transpose()?;
         let rows = marks.into_iter().flatten().map(|(id, mark)| {
-            json!({"mark": id, "node": mark.node, "revision": mark.revision, "note": mark.note, "reply": mark.reply})
-        }).collect::<Vec<_>>();
+            Ok(json!({
+                "mark": id, "node": mark.node, "revision": mark.revision, "note": mark.note,
+                "reply": mark.reply.as_ref().map(|reply| &reply.text),
+                "replied_at": mark.reply.as_ref().map(|reply| reply.at.format(&Rfc3339)).transpose().map_err(anyhow::Error::from)?,
+            }))
+        }).collect::<Result<Vec<_>>>()?;
         Projection::new(json!({
             "open": sight.open, "follow": sight.follow, "inspector": sight.inspector,
             "sandtables": sight.sandtables, "marks": rows,
@@ -396,9 +405,9 @@ impl<I: Inference> Worker<I> {
                 json!({"status": "unavailable", "code": fault.code(), "message": fault.public_message()})
             }
         };
-        Projection::new(
+        Ok(Projection::new(
             json!({"sandtable": slug, "revision": revision.number, "outline": outline, "targets": targets}),
-        )
+        )?.with_outline("outline"))
     }
 }
 
