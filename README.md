@@ -15,6 +15,19 @@ posterior distribution over states of the world, never a decision.
   gradients and draws from it by exact forward sampling, NUTS or tempered
   SMC.
 
+## Connecting an agent
+
+`rat mcp serve` is a standalone MCP server over stdio. In Codex:
+
+    [mcp_servers.rat]
+    command = "rat"
+    args = ["mcp", "serve"]
+
+The repository also satisfies the `mcp-depot` contract (`.mcp-depot.toml`), so
+a machine running the depot can register it instead. Use one of the two, not
+both. The GUI and any number of MCP sessions share the same files
+(`docs/format.md`).
+
 ## Documents
 
 - `docs/language.md`: the model language.
