@@ -10,7 +10,8 @@ supply text, attachment bytes and settings.
 |---|---|
 | `syntax` | lexer, parser, syntax tree with source spans, canonical printer, edits (put, drop, rename, plate, target, omission, question) and Gambit operations on the syntax tree |
 | `check` | name resolution, types, units, plates, recurrences, the explanation law, lowering of each parameter set to canonical parameters; produces the typed graph |
-| `numeric` | special functions; per family the log density and its gradient, CDF and quantile function; constraining transforms; metalog fitting |
+| `numeric` | special functions, canonical families, constraining transforms and forward uniforms |
+| `metalog` | fitting and evaluating Quantiles |
 | `program` | arrays over named axes, the instruction set, forward evaluation, reverse-mode gradients |
 | `compile` | typed graph and optional Gambit to a forward program and, when there are observations, a density program |
 | `infer` | the routes below; drawing enumerated nodes after NUTS |
@@ -45,7 +46,7 @@ these terms only.
 | Weibull | k, λ | |
 | Beta | α, β | α = m c, β = (1 − m) c |
 | Uniform | a, b | |
-| PERT | Beta(α, β) on (a, b) | α = 1 + 4 (mode − a) / (b − a), β = 1 + 4 (b − mode) / (b − a) |
+| PERT | ScaledBeta(α, β, a, b) | α = 1 + 4 (mode − a) / (b − a), β = 1 + 4 (b − mode) / (b − a) |
 | Quantiles | metalog coefficients and bounds | fitted at check time |
 | BaseRate | Beta(α, β) | α = hits + ½, β = of − hits + ½ |
 | HalfNormal | σ | |
@@ -60,6 +61,21 @@ these terms only.
 | Poisson | λ | |
 | NegativeBinomial | μ, φ, variance μ + μ² / φ | |
 | Geometric | p | |
+
+BaseRate shares Beta's kernel; Quantiles uses `metalog`. Scalar values and
+discrete outcomes occupy one f64 lane. Categorical uses zero-based level
+indices in declaration order. Count lanes are limited to 2⁵³ − 1 so
+adjacent outcomes remain distinguishable. A quantile beyond that range
+returns +∞. Joint events use contiguous event
+lanes. Cholesky factors pack the lower triangle by row, including the
+diagonal; MvNormal scales the rows of this factor by σ.
+
+The density kernels take canonical parameters in table order and overwrite
+caller buffers with value and parameter gradients in the same layout.
+Discrete coordinates, including n, have zero adjoints. Simplex and
+Cholesky gradients are ambient; the constraining pullback restricts them to
+the free coordinates. A value outside the support has log density −∞;
+an invalid parameter has log density NaN. Neither case yields a gradient.
 
 ## Routes
 
@@ -91,8 +107,11 @@ Draw, chain and particle counts come from the configuration
 
 - Constrained coordinates map to unconstrained space with log-Jacobian terms
   as the Stan reference manual specifies: exp for positive and non-negative
-  supports, scaled logistic for intervals, and Stan's current simplex and
-  correlation-Cholesky transforms.
+  supports, scaled logistic for intervals, inverse isometric log ratio
+  (Helmert basis and softmax) for the simplex, and tanh with quadratic
+  stick breaking by row for correlation Cholesky factors. The determinant
+  uses the first K − 1 simplex entries or the strict lower triangle,
+  respectively. Finite-precision transforms can round to a boundary.
 - Automatic non-centring: a random Normal, StudentT, Cauchy or LogNormal node
   inside a plate whose scale depends on a random node is drawn as location +
   scale × z with standard z (on the log scale for LogNormal), unless it is
@@ -102,14 +121,24 @@ Draw, chain and particle counts come from the configuration
 
 ## Randomness
 
-Every forward draw transforms one uniform from a counter-based generator keyed
-by (seed, node name, element, draw) through the family's quantile function,
-inverted numerically where no closed form exists; joint families draw their
-components the same way. The seed belongs to the Sandtable, so every Revision
-and every Gambit reuses the draws of each random node whose distribution is
-unchanged, and a changed parameter moves each draw monotonically. Differences
-between forward Ensembles of one Sandtable are therefore free of Monte Carlo
-noise from unchanged nodes.
+A scalar forward draw is its quantile at a uniform in (0, 1). A joint draw
+uses one uniform per conditional innovation: beta stick breaking for
+Dirichlet, symmetric beta canonical partial correlations for LKJ, and
+standard normals followed by the Cholesky factor for MvNormal. The
+conditional CDFs invert these transports in the same order.
+
+SipHash-2-4 maps the address (seed, node name, element, draw, component)
+to a word. The key words are the 64-bit seed and its 32-bit rotation.
+The message is `rat.forward\0`, the byte length and UTF-8 bytes of the node
+name, then the element, draw and component indices. All integers are
+64-bit little endian. The uniform is the midpoint of the bin indexed by
+the word's high 52 bits. Scalar events use component zero.
+
+The seed belongs to the Sandtable. Revisions and Gambits reuse uniforms
+at unchanged addresses. Equal canonical parameters at an unchanged
+address produce the same draw; scalar families with changed parameters
+reuse the same probability rank. This coupling does not imply
+coordinatewise monotonicity in every parameter.
 
 ## Diagnostics
 
@@ -163,6 +192,8 @@ Papers and manuals are kept under the gitignored `references/` per
 
 ## Verification
 
-`crates/rat-proving` holds posteriordb conformance, simulation-based
-calibration and special-function accuracy against mpmath tables. Timing runs
-go through Slurm.
+`scripts/numeric-reference` regenerates the mpmath tables under
+`crates/rat-engine/tests/numeric/`. The engine checks special functions
+and quantiles against those tables and checks analytic gradients against
+central differences. `crates/rat-proving` holds posteriordb conformance and
+simulation-based calibration. Timing runs go through Slurm.
