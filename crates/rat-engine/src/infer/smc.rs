@@ -284,7 +284,8 @@ fn rejuvenate(
             let current = particle.position.discrete[index];
             // The mixture includes occasional longer jumps, independent of the
             // current value. A jump out of support leaves the state unchanged.
-            let magnitude = 1_u64 << (rng.random::<u32>().trailing_zeros().min(31));
+            let reach = 1_u64 << rng.random::<u64>().trailing_zeros().min(53);
+            let magnitude = rng.random_range(1..=reach);
             let candidate = if rng.random() {
                 current.checked_add(magnitude)
             } else {

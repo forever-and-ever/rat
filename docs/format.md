@@ -181,7 +181,10 @@ unsigned integer and written as 16 lowercase hexadecimal digits.
 manifest order, for each element in row-major plate order, every draw. The
 manifest records the key's inputs, the route, the draw count, chain
 boundaries, each node's plates, extents and offset, the diagnostics, and the
-offsets of the log-prior and log-likelihood columns. Offsets count f64 values;
+offsets of the log-prior and log-likelihood columns, and the log evidence
+when computed. For an LKJ node, the last extent is K(K + 1)/2 for its
+packed row-major Cholesky lower triangle; its other extents follow the
+declared plates. Offsets count f64 values;
 chain boundaries start at zero and end at the draw count.
 
 A process computing an Ensemble holds an exclusive lock on its claim file;

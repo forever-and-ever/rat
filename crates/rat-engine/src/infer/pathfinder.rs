@@ -4,6 +4,8 @@ use std::{collections::VecDeque, f64::consts::TAU, thread};
 
 use nuts_rs::rand::{Rng, RngExt, SeedableRng, rngs::StdRng};
 
+use crate::readout::{ParetoTail, psis};
+
 use super::{InferenceError, LogDensity, axpy, count, dot, finite, normal, systematic};
 
 const PATHS: usize = 4;
@@ -12,13 +14,18 @@ const ELBO_DRAWS: usize = 5;
 const MAX_ITERATIONS: usize = 1000;
 const RELATIVE_TOLERANCE: f64 = 1e-13;
 
+pub(super) struct Starts {
+    pub positions: Vec<Box<[f64]>>,
+    pub tail: ParetoTail,
+}
+
 pub(super) fn starts<D: LogDensity>(
     make: &(impl Fn() -> D + Sync),
     fallback: &[Box<[f64]>],
     dimension: usize,
     chains: usize,
     rng: &mut impl Rng,
-) -> Result<Vec<Box<[f64]>>, InferenceError> {
+) -> Result<Starts, InferenceError> {
     let candidates_per_path = 64.max(chains);
     let mut paths = thread::scope(|scope| {
         let paths: Vec<_> = (0..PATHS)
@@ -57,19 +64,10 @@ pub(super) fn starts<D: LogDensity>(
     let mut target = make();
     let mut gradient = vec![0.0; dimension];
     let mut starts = Vec::with_capacity(chains);
-    while starts.len() < chains {
-        let max = paths
-            .iter()
-            .map(|(_, weight)| *weight)
-            .fold(f64::NEG_INFINITY, f64::max);
-        if !max.is_finite() {
-            return Err(InferenceError::NoInitialPoints);
-        }
-        let weights = paths
-            .iter()
-            .map(|(_, weight)| (weight - max).exp())
-            .collect::<Vec<_>>();
-        for index in systematic(&weights, chains - starts.len(), rng) {
+    loop {
+        let log_weights = paths.iter().map(|(_, weight)| *weight).collect::<Vec<_>>();
+        let weights = psis(&log_weights, 1.0).map_err(|_| InferenceError::NoInitialPoints)?;
+        for index in systematic(weights.weights(), chains - starts.len(), rng) {
             let (draw, weight) = &mut paths[index];
             if weight.is_finite() {
                 if target.evaluate(draw, Some(&mut gradient)).is_finite() && finite(&gradient) {
@@ -79,8 +77,13 @@ pub(super) fn starts<D: LogDensity>(
                 }
             }
         }
+        if starts.len() == chains {
+            return Ok(Starts {
+                positions: starts,
+                tail: weights.tail(),
+            });
+        }
     }
-    Ok(starts)
 }
 
 struct Point {
