@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod canonical;
 pub mod check;
+pub mod compile;
 pub mod infer;
 pub mod metalog;
 pub mod numeric;

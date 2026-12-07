@@ -1,5 +1,13 @@
 //! Named-axis SSA. The draw axis is contiguous; index plans are shared by all draws.
 
+mod kernel;
+
+use kernel::Map;
+
+pub(crate) use kernel::Kernel;
+
+use crate::numeric::UniformStream;
+
 use std::{
     collections::BTreeMap,
     error::Error,
@@ -25,6 +33,7 @@ pub struct Input(Value);
 pub enum Index {
     On(Axis),
     At(usize),
+    Slice(Axis, usize),
 }
 
 impl Input {
@@ -79,12 +88,14 @@ pub enum Unary {
     Logit,
     InvLogit,
     Softplus,
+    Finite,
 }
 
 impl Unary {
     fn apply(self, x: f64) -> f64 {
         match self {
             Self::Neg => -x,
+            Self::Finite => f64::from(x.is_finite()),
             Self::Not => f64::from(x == 0.0),
             Self::Exp => x.exp(),
             Self::Log => x.ln(),
@@ -110,7 +121,7 @@ impl Unary {
     fn slope(self, x: f64, y: f64) -> f64 {
         match self {
             Self::Neg => -1.0,
-            Self::Not | Self::Floor | Self::Ceil => 0.0,
+            Self::Not | Self::Floor | Self::Ceil | Self::Finite => 0.0,
             Self::Exp => y,
             Self::Log => x.recip(),
             Self::Log1p => (1.0 + x).recip(),
@@ -385,6 +396,14 @@ impl Slot {
     }
 }
 
+struct Stream(UniformStream);
+
+impl fmt::Debug for Stream {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("UniformStream")
+    }
+}
+
 #[derive(Debug)]
 enum Op {
     Input,
@@ -393,6 +412,18 @@ enum Op {
     Binary(Binary, [Projection; 2]),
     Select([Projection; 3]),
     Broadcast(Projection),
+    Map(Box<Map>),
+    Remap {
+        source: usize,
+        rows: Box<[Option<usize>]>,
+        stride: usize,
+    },
+
+    Uniform {
+        stream: Stream,
+        elements: Box<[u64]>,
+        component: Option<(usize, usize)>,
+    },
     Stack {
         items: Box<[Projection]>,
         inner: usize,
@@ -417,9 +448,23 @@ pub struct Program {
     axes: BTreeMap<Axis, usize>,
     instructions: Vec<Instruction>,
     len: usize,
+    scratch_len: usize,
+    cell_limit: Option<usize>,
 }
 
 impl Program {
+    pub(crate) fn limit_cells(&mut self, limit: usize) {
+        self.cell_limit = Some(limit);
+    }
+
+    fn checked_shape(&self, axes: Vec<Axis>) -> Result<Shape, Fault> {
+        let shape = Shape::new(axes, &self.axes)?;
+        if self.cell_limit.is_some_and(|limit| shape.len > limit) {
+            return Err(Fault::SizeOverflow);
+        }
+        Ok(shape)
+    }
+
     /// Registers one nonempty axis before use.
     ///
     /// # Errors
@@ -565,11 +610,14 @@ impl Program {
                     }
                     base += stride * i;
                 }
-                Index::On(to) => {
+                Index::On(to) | Index::Slice(to, _) => {
                     let other = self.extent(to).ok_or(Fault::UnregisteredAxis(to))?;
-                    if extent != other {
-                        return Err(Fault::InvalidLength);
-                    }
+                    let start = match index {
+                        Index::Slice(_, start) if extent.saturating_sub(start) >= other => start,
+                        Index::On(_) if extent == other => 0,
+                        _ => return Err(Fault::InvalidLength),
+                    };
+                    base += start * stride;
                     *mappings.entry(to).or_insert(0) += stride;
                 }
             }
@@ -581,7 +629,7 @@ impl Program {
         {
             return Ok(value);
         }
-        let shape = Shape::new(mappings.keys().copied().collect(), &self.axes)?;
+        let shape = self.checked_shape(mappings.keys().copied().collect())?;
         let lane_stride = mappings.remove(&Axis::Draw).unwrap_or(0);
         let axes = shape
             .axes
@@ -669,11 +717,180 @@ impl Program {
         )
     }
 
+    pub(crate) fn remap(
+        &mut self,
+        value: Value,
+        outer_axes: &[Axis],
+        rows: Box<[Option<usize>]>,
+    ) -> Result<Value, Fault> {
+        let slot = self.slot(value)?;
+        let mut output = outer_axes.to_vec();
+        if slot.shape.axes.last() == Some(&Axis::Draw) {
+            output.push(Axis::Draw);
+        }
+        let shape = self.shape(&output)?;
+        if rows.len() != shape.len / shape.lanes
+            || rows
+                .iter()
+                .flatten()
+                .any(|&index| index >= slot.shape.len / slot.shape.lanes)
+        {
+            return Err(Fault::InvalidLength);
+        }
+        let source = slot.offset;
+        let stride = slot.shape.lanes;
+        self.emit(
+            shape,
+            Op::Remap {
+                source,
+                rows,
+                stride,
+            },
+        )
+    }
+
+    pub(crate) fn map(
+        &mut self,
+        kernel: impl Kernel + 'static,
+        parameters: &[(Value, Option<Axis>)],
+        outer_axes: &[Axis],
+        result_axis: Option<Axis>,
+    ) -> Result<Value, Fault> {
+        let mut slots = Vec::with_capacity(parameters.len());
+        let mut shapes = vec![self.shape(outer_axes)?];
+        for &(value, event) in parameters {
+            let slot = self.slot(value)?;
+            let shape = if let Some(axis) = event {
+                if slot.shape.stride(axis).is_none() {
+                    return Err(Fault::MissingAxis(axis));
+                }
+                self.without_axis(&slot.shape, axis)?
+            } else {
+                slot.shape.clone()
+            };
+            shapes.push(shape);
+            slots.push((
+                Slot {
+                    shape: slot.shape.clone(),
+                    offset: slot.offset,
+                },
+                event,
+            ));
+        }
+        let outer = self.union(&shapes)?;
+        let shape = if let Some(axis) = result_axis {
+            if outer.stride(axis).is_some() {
+                return Err(Fault::DuplicateAxis(axis));
+            }
+            self.union([&outer, &self.shape(&[axis])?])?
+        } else {
+            outer.clone()
+        };
+        let map = Map::new(
+            Box::new(kernel),
+            &outer,
+            slots,
+            (
+                &Slot {
+                    shape: shape.clone(),
+                    offset: 0,
+                },
+                result_axis,
+            ),
+            &self.axes,
+        )?;
+        self.scratch_len = self.scratch_len.max(map.scratch_len());
+        self.emit(shape, Op::Map(Box::new(map)))
+    }
+
+    pub(crate) fn event_slice(
+        &mut self,
+        value: Value,
+        axis: Axis,
+        slice: Range<usize>,
+        target: Axis,
+    ) -> Result<Value, Fault> {
+        let slot = self.slot(value)?;
+        if slot.shape.stride(axis).is_none() {
+            return Err(Fault::MissingAxis(axis));
+        }
+        let target_extent = self.extent(target).ok_or(Fault::UnregisteredAxis(target))?;
+        if slice.end > self.axes[&axis] || slice.len() != target_extent {
+            return Err(Fault::InvalidLength);
+        }
+        let indices = slot
+            .shape
+            .axes
+            .iter()
+            .map(|&a| {
+                if a == axis {
+                    Index::Slice(target, slice.start)
+                } else {
+                    Index::On(a)
+                }
+            })
+            .collect::<Vec<_>>();
+        self.index(value, &indices)
+    }
+
+    pub(crate) fn uniform(
+        &mut self,
+        stream: UniformStream,
+        axes: &[(Axis, Option<usize>)],
+        component: Option<Axis>,
+        draws: bool,
+    ) -> Result<Value, Fault> {
+        let mut live = axes
+            .iter()
+            .filter_map(|&(axis, fixed)| fixed.is_none().then_some(axis))
+            .collect::<Vec<_>>();
+        live.extend(component);
+        if draws {
+            live.push(Axis::Draw);
+        }
+        let shape = self.shape(&live)?;
+        let component = component.map(|axis| (shape.stride(axis).unwrap_or(1), self.axes[&axis]));
+        let mut radices = Vec::with_capacity(axes.len());
+        for &(axis, fixed) in axes {
+            let extent = self.extent(axis).ok_or(Fault::UnregisteredAxis(axis))?;
+            if fixed.is_some_and(|i| i >= extent) {
+                return Err(Fault::IndexOutOfBounds);
+            }
+            radices.push((extent, fixed, shape.stride(axis).unwrap_or(1)));
+        }
+        let elements = (0..shape.len / shape.lanes)
+            .map(|row| {
+                let flat = row * shape.lanes;
+                radices
+                    .iter()
+                    .try_fold(0_usize, |element, &(extent, fixed, stride)| {
+                        element
+                            .checked_mul(extent)
+                            .and_then(|prefix| {
+                                prefix.checked_add(fixed.unwrap_or(flat / stride % extent))
+                            })
+                            .ok_or(Fault::SizeOverflow)
+                    })
+                    .map(|i| i as u64)
+            })
+            .collect::<Result<_, _>>()?;
+        self.emit(
+            shape,
+            Op::Uniform {
+                stream: Stream(stream),
+                elements,
+                component,
+            },
+        )
+    }
+
     pub fn workspace(&self) -> Workspace<'_> {
         Workspace {
             program: self,
             values: vec![0.0; self.len],
             adjoints: vec![0.0; self.len],
+            scratch: vec![0.0; self.scratch_len],
+            draw_offset: 0,
         }
     }
 
@@ -697,7 +914,7 @@ impl Program {
                 return Err(Fault::UnregisteredAxis(axis));
             }
         }
-        Shape::new(ordered, &self.axes)
+        self.checked_shape(ordered)
     }
 
     fn union<'a>(&self, shapes: impl IntoIterator<Item = &'a Shape>) -> Result<Shape, Fault> {
@@ -707,14 +924,11 @@ impl Program {
             .collect();
         axes.sort_unstable();
         axes.dedup();
-        Shape::new(axes, &self.axes)
+        self.checked_shape(axes)
     }
 
     fn without_axis(&self, shape: &Shape, axis: Axis) -> Result<Shape, Fault> {
-        Shape::new(
-            shape.axes.iter().copied().filter(|&a| a != axis).collect(),
-            &self.axes,
-        )
+        self.checked_shape(shape.axes.iter().copied().filter(|&a| a != axis).collect())
     }
 
     fn elementwise<const N: usize>(
@@ -735,6 +949,7 @@ impl Program {
         self.len = offset
             .checked_add(shape.len)
             .filter(|&len| len <= isize::MAX as usize / size_of::<f64>())
+            .filter(|&len| self.cell_limit.is_none_or(|limit| len <= limit))
             .ok_or(Fault::SizeOverflow)?;
         let id = Value(self.instructions.len());
         self.instructions.push(Instruction {
@@ -749,6 +964,8 @@ pub struct Workspace<'a> {
     program: &'a Program,
     values: Vec<f64>,
     adjoints: Vec<f64>,
+    scratch: Vec<f64>,
+    draw_offset: u64,
 }
 
 impl Workspace<'_> {
@@ -778,11 +995,15 @@ impl Workspace<'_> {
         Ok(&self.adjoints[self.program.slot(value)?.range()])
     }
 
+    pub(crate) fn seek(&mut self, draw_offset: u64) {
+        self.draw_offset = draw_offset;
+    }
+
     pub fn forward(&mut self) {
         for instruction in &self.program.instructions {
             let (values, rest) = self.values.split_at_mut(instruction.output.offset);
             let out = &mut rest[..instruction.output.shape.len];
-            instruction.forward(values, out);
+            instruction.forward(values, out, &mut self.scratch, self.draw_offset);
         }
     }
 
@@ -800,17 +1021,37 @@ impl Workspace<'_> {
         for instruction in self.program.instructions[..=scalar.0].iter().rev() {
             let (previous, tail) = self.adjoints.split_at_mut(instruction.output.offset);
             let adjoints = &tail[..instruction.output.shape.len];
-            instruction.reverse(&self.values, previous, adjoints);
+            instruction.reverse(&self.values, previous, adjoints, &mut self.scratch);
         }
         Ok(())
     }
 }
 
 impl Instruction {
-    fn forward(&self, previous: &[f64], out: &mut [f64]) {
+    fn forward(&self, previous: &[f64], out: &mut [f64], scratch: &mut [f64], draw_offset: u64) {
         let lanes = self.output.shape.lanes;
         match &self.op {
             Op::Input => {}
+            Op::Map(map) => map.forward(previous, out, scratch),
+            Op::Uniform {
+                stream,
+                elements,
+                component,
+            } => {
+                for (row, (chunk, &element)) in
+                    out.chunks_exact_mut(lanes).zip(elements).enumerate()
+                {
+                    let component =
+                        component.map_or(0, |(stride, size)| row * lanes / stride % size);
+                    for (lane, x) in chunk.iter_mut().enumerate() {
+                        *x = stream.0.at(
+                            element,
+                            draw_offset.wrapping_add(lane as u64),
+                            component as u64,
+                        );
+                    }
+                }
+            }
             Op::Literal(data) => out.copy_from_slice(data),
             Op::Unary(kind, start) => {
                 for (output, &x) in out.iter_mut().zip(&previous[*start..]) {
@@ -837,6 +1078,21 @@ impl Instruction {
                     }
                 }
             }
+            Op::Remap {
+                source,
+                rows,
+                stride,
+            } => {
+                for (chunk, row) in out.chunks_exact_mut(lanes).zip(rows) {
+                    if let Some(row) = row {
+                        let origin = source + row * stride;
+                        chunk.copy_from_slice(&previous[origin..origin + lanes]);
+                    } else {
+                        chunk.fill(0.0);
+                    }
+                }
+            }
+
             Op::Broadcast(source) => {
                 for (row, chunk) in out.chunks_exact_mut(lanes).enumerate() {
                     let base = source.row(row);
@@ -878,11 +1134,12 @@ impl Instruction {
         }
     }
 
-    fn reverse(&self, values: &[f64], previous: &mut [f64], adjoints: &[f64]) {
+    fn reverse(&self, values: &[f64], previous: &mut [f64], adjoints: &[f64], scratch: &mut [f64]) {
         let lanes = self.output.shape.lanes;
         let out = &values[self.output.range()];
         match &self.op {
-            Op::Input | Op::Literal(_) => {}
+            Op::Input | Op::Literal(_) | Op::Uniform { .. } => {}
+            Op::Map(map) => map.reverse(values, out, previous, adjoints, scratch),
             Op::Unary(kind, start) => {
                 for (index, (&slope, &y)) in adjoints.iter().zip(out).enumerate() {
                     if slope != 0.0 {
@@ -917,6 +1174,23 @@ impl Instruction {
                     }
                 }
             }
+            Op::Remap {
+                source,
+                rows,
+                stride,
+            } => {
+                for (chunk, row) in adjoints.chunks_exact(lanes).zip(rows) {
+                    if let Some(row) = row {
+                        let origin = source + row * stride;
+                        for (gradient, &upstream) in
+                            previous[origin..origin + lanes].iter_mut().zip(chunk)
+                        {
+                            *gradient += upstream;
+                        }
+                    }
+                }
+            }
+
             Op::Broadcast(source) => {
                 for (row, chunk) in adjoints.chunks_exact(lanes).enumerate() {
                     let base = source.row(row);

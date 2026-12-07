@@ -90,11 +90,15 @@ An observed node with sparse data retains random elements in the conditioned set
    support fixed by constants (Bernoulli, Categorical, and Binomial or
    BetaBinomial with constant n). Continuous nodes become unconstrained
    coordinates. Finite discrete nodes are enumerated when the product of the
-   global enumeration sizes is at most 4 096 and every plate-local discrete
-   node's factors stay inside its plate element. Pathfinder (Zhang et al.
-   2022), four paths, supplies initial points; `nuts-rs` runs the chains with
-   low-rank mass-matrix adaptation. Each enumerated node is then drawn from
-   its exact conditional given each draw.
+   global enumeration sizes is at most 4 096, every plate-local discrete
+   node's factors stay inside its plate element, and the scalar density
+   program fits an arena of 2²³ values. Four Pathfinder paths (Zhang et al.
+   2022) supply initial points by Pareto-smoothed importance resampling;
+   `nuts-rs` runs the chains with low-rank mass-matrix adaptation. The
+   eliminated nodes are drawn from their exact joint conditional given
+   each continuous draw by reversing the contractions. If no continuous
+   coordinates remain, contraction alone yields independent draws, without
+   chains or Hamiltonian diagnostics.
 3. **SMC**: any other conditioned set, or a request for the model evidence.
    Adaptive tempering from prior to posterior, systematic resampling,
    Metropolis rejuvenation of discrete nodes and random-walk rejuvenation of
@@ -120,8 +124,10 @@ Draw, chain and particle counts come from the configuration
   inside a plate whose scale depends on a random node is drawn as location +
   scale × z with standard z (on the log scale for LogNormal), unless it is
   marked `centred`.
-- A Quantiles node is Q(u), with Q its fitted metalog quantile function and u
-  uniform on (0, 1); it never needs a density.
+- A latent Quantiles node is Q(u), with Q its fitted metalog quantile function
+  and u uniform on (0, 1). Its inference factor is that of u, with the
+  logistic transform's Jacobian, not the density of Q(u). A physical density
+  uses 1/Q′(u), inverting Q for observations and prior ratios.
 
 ## Randomness
 
@@ -187,8 +193,12 @@ above 0.05 flags sensitivity. Both fits report their Pareto tail status.
 ## Ensemble
 
 One f64 value per node, element and draw; chain boundaries; the route; the
-seed; the diagnostics; on the NUTS and SMC routes, per-draw log prior and log
-likelihood. The on-disk layout is in `docs/format.md`.
+seed; and the diagnostics. NUTS and SMC carry the per-draw log prior of all
+random elements and the likelihood of all observed elements in model
+coordinates, before transform Jacobians. SMC also carries log evidence.
+An LKJ event stores its packed row-major Cholesky lower triangle. The
+on-disk layout is in `docs/format.md`.
+
 
 ## Sources
 

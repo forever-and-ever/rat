@@ -12,6 +12,8 @@ use nuts_rs::{
     rand::{Rng, RngExt, SeedableRng, rngs::StdRng},
 };
 
+use crate::readout::ParetoTail;
+
 use super::{InferenceError, LogDensity, finite, pathfinder};
 
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +34,7 @@ pub struct ChainDraw {
 #[derive(Debug)]
 pub struct NutsRun {
     pub chains: Vec<Vec<ChainDraw>>,
+    pub pathfinder_tail: ParetoTail,
 }
 
 /// Runs four independent Pathfinder fits, then one NUTS worker per chain.
@@ -62,6 +65,7 @@ pub fn nuts<D: LogDensity>(
     let make = &make;
     let chains = thread::scope(|scope| {
         let workers: Vec<_> = starts
+            .positions
             .into_iter()
             .enumerate()
             .map(|(index, start)| {
@@ -74,7 +78,10 @@ pub fn nuts<D: LogDensity>(
             .map(|worker| worker.join().map_err(|_| InferenceError::WorkerPanicked)?)
             .collect::<Result<Vec<_>, _>>()
     })?;
-    Ok(NutsRun { chains })
+    Ok(NutsRun {
+        chains,
+        pathfinder_tail: starts.tail,
+    })
 }
 
 #[derive(Debug)]
