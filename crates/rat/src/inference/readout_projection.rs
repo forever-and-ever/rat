@@ -7,7 +7,7 @@ use rat_engine::{
     syntax::{Query, Statistic},
 };
 
-use crate::{Fault, Result};
+use crate::{Fault, Result, presentation::figure};
 
 use super::{Answer, AnswerValue, Driver, Drivers, Quantile, Sensitivity, Tail};
 
@@ -141,7 +141,7 @@ pub(super) fn drivers(
     } else {
         (None, None)
     };
-    let drivers = result
+    let mut drivers = result
         .drivers
         .into_iter()
         .map(|driver| {
@@ -163,6 +163,15 @@ pub(super) fn drivers(
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    drivers.sort_unstable_by(|a, b| {
+        match (a.share, b.share) {
+            (Some(a), Some(b)) => b.total_cmp(&a),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| a.node.cmp(&b.node))
+    });
     Ok(Drivers {
         target: target.into(),
         route: result.route,
@@ -195,20 +204,20 @@ pub(super) fn suspect(reasons: &[SuspectReason]) -> Vec<String> {
     reasons
         .iter()
         .map(|reason| match reason {
-            SuspectReason::RHat(value) => format!("split R-hat {value} exceeds 1.01"),
+            SuspectReason::RHat(value) => format!("split R-hat above 1.01 ({})", figure(*value)),
             SuspectReason::RHatUnavailable => "split R-hat unavailable".into(),
-            SuspectReason::BulkEss(value) => format!("bulk ESS {value} is below 400"),
-            SuspectReason::TailEss(value) => format!("tail ESS {value} is below 400"),
+            SuspectReason::BulkEss(value) => format!("bulk ESS below 400 ({})", figure(*value)),
+            SuspectReason::TailEss(value) => format!("tail ESS below 400 ({})", figure(*value)),
             SuspectReason::Divergences { chain, count } => {
                 format!("chain {}: {count} divergent transitions", chain + 1)
             }
             SuspectReason::EnergyBfmi { chain, value } => {
-                format!("chain {}: E-BFMI {value} is below 0.3", chain + 1)
+                format!("chain {}: E-BFMI below 0.3 ({})", chain + 1, figure(*value))
             }
             SuspectReason::EnergyBfmiUnavailable { chain } => {
                 format!("chain {}: E-BFMI unavailable", chain + 1)
             }
-            SuspectReason::ParetoK(value) => format!("Pareto k {value} exceeds 0.7"),
+            SuspectReason::ParetoK(value) => format!("Pareto k above 0.7 ({})", figure(*value)),
             SuspectReason::ParetoKUnavailable => "Pareto k unavailable".into(),
         })
         .collect()

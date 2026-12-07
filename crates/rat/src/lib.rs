@@ -7,6 +7,7 @@ pub mod inference;
 pub mod layout;
 pub mod mailbox;
 pub mod model;
+pub mod presentation;
 pub mod state;
 
 mod disk;

@@ -196,11 +196,12 @@ impl Execute for Ask {
 impl Execute for Drivers {
     fn execute<I: Inference>(worker: &Worker<I>, args: Self) -> Result<Projection> {
         let loaded = Loaded::load(worker, &args.sandtable, args.gambit.as_ref())?;
-        Projection::new(
+        Ok(Projection::new(
             worker
                 .inference
                 .drivers(loaded.input(&args.sandtable), &args.target)?,
-        )
+        )?
+        .with_drivers())
     }
 }
 
