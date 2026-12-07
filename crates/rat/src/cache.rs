@@ -200,6 +200,7 @@ pub struct Manifest {
 pub struct Ensemble<'claim> {
     pub manifest: Manifest,
     draws: BufReader<File>,
+    remaining: u64,
     _claim: &'claim Claim<'claim>,
 }
 
@@ -208,16 +209,13 @@ impl Ensemble<'_> {
     ///
     pub fn values(&mut self) -> impl Iterator<Item = std::io::Result<f64>> + '_ {
         std::iter::from_fn(|| {
+            self.remaining = self.remaining.checked_sub(1)?;
             let mut bytes = [0; 8];
-            match self.draws.read(&mut bytes[..1]) {
-                Ok(0) => None,
-                Ok(_) => Some(
-                    self.draws
-                        .read_exact(&mut bytes[1..])
-                        .map(|()| f64::from_le_bytes(bytes)),
-                ),
-                Err(error) => Some(Err(error)),
+            if let Err(error) = self.draws.read_exact(&mut bytes) {
+                self.remaining = 0;
+                return Some(Err(error));
             }
+            Some(Ok(f64::from_le_bytes(bytes)))
         })
     }
 }
@@ -397,6 +395,7 @@ impl Claim<'_> {
         Ok(Some(Ensemble {
             manifest,
             draws: BufReader::new(draws),
+            remaining: count / DRAW_BYTES,
             _claim: self,
         }))
     }

@@ -113,7 +113,18 @@ impl<I: Inference> ServerHandler for Server<I> {
         let tool = Command::named(&request.name)
             .ok_or_else(|| ErrorData::new(ErrorCode::METHOD_NOT_FOUND, "unknown Rat tool", None))?;
         let Ok(permit) = self.0.slots.clone().try_acquire_owned() else {
-            return Ok(result(Render::Porcelain, Err(Fault::Busy)).into());
+            let render = request
+                .arguments
+                .as_ref()
+                .and_then(|args| args.get("render"))
+                .cloned()
+                .map(Render::parse)
+                .transpose();
+            let reply = match render {
+                Ok(render) => result(render.unwrap_or_default(), Err(Fault::Busy)),
+                Err(fault) => result(Render::Porcelain, Err(fault)),
+            };
+            return Ok(reply.into());
         };
         let worker = Arc::clone(&self.0);
         let reply = tokio::task::spawn_blocking(move || {

@@ -543,6 +543,12 @@ impl StagedAttachment {
     /// # Errors
     /// Returns a fault if the file is inaccessible or contains invalid CSV.
     pub fn read(path: &Path) -> Result<Self> {
+        if !fs::metadata(path).at(path)?.is_file() {
+            return Err(Fault::Input(format!(
+                "{} is not a regular file",
+                path.display()
+            )));
+        }
         let bytes = fs::read(path).at(path)?;
         let mut csv = csv::Reader::from_reader(bytes.as_slice());
         let corrupt = |error: csv::Error| Fault::Corrupt {
