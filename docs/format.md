@@ -127,10 +127,11 @@ Ensembles. Font sizes are `standard`, `large` and `extra_large`.
 
 - `open`: the Sandtable on the tube; absent when none.
 - `follow`: whether the GUI switches to the Sandtable the agent last changed.
-- `seen`: the last Revision shown. On reopen, nodes changed after it glow as
-  fresh changes.
+- `seen`: the last head Revision presented. Older Revisions are a read-only
+  view and do not replace it. On reopen, nodes changed since it glow briefly.
 - `selected`, `gambit`, `pan` and `zoom`: per Sandtable, restored on opening
-  it.
+  it. Opening a Sandtable returns to its head Revision.
+- `inspector`: the active panel and its vertical scroll position.
 
 A Gambit file:
 
@@ -146,9 +147,9 @@ A Gambit file:
     ]
 
 Gambit names follow the Sandtable slug grammar. The GUI writes state through
-`SettledScribe`. A Gambit whose base is older
-than the head is re-applied to the head and kept when it still passes the
-checker; otherwise it is kept and marked stale.
+`SettledScribe`. A Gambit whose base is older than the head is checked against
+that head and kept, marked stale if the check fails. Visibility controls the
+active Gambit’s belief overlay, not whether its edits can be adopted.
 
 ## Runtime
 
@@ -164,7 +165,8 @@ expires or the owner selects a flared node.
 
 A Proposal contains the Gambit fields and a `sandtable` slug. The MCP
 creates it atomically. The GUI moves it into state as a Gambit by `agent`
-when it next runs, then deletes it.
+while running or on its next launch, then deletes the Proposal after the
+Gambit reaches durable storage.
 
 ## Cache
 

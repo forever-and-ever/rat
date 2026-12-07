@@ -15,3 +15,9 @@ name = "rat_contract"
 
 [lints]
 workspace = true
+
+[features]
+observe = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }

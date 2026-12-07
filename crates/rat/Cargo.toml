@@ -21,6 +21,9 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+egui-test = ["eternalist-apps/egui-test", "eternalist-rat-contract/observe"]
+
 [dependencies]
 anyhow = "1"
 brass_poolrooms = { version = "0.16.2", features = ["serde"] }
@@ -31,6 +34,7 @@ eternalist-rat-contract.workspace = true
 eternalist-rat-engine.workspace = true
 getrandom = "0.4"
 libmcp = "2.3.1"
+notify = "8"
 rmcp = { version = "3.2", default-features = false, features = ["server", "transport-io"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
@@ -42,3 +46,4 @@ thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
 tokio = { version = "1.54", features = ["rt-multi-thread"] }
 toml = "1.1.5"
+trash = "5"

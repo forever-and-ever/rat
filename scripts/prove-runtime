@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+cargo build --locked --features egui-test -p eternalist-rat --bin rat -p rat-acceptance --bin rat-acceptance
+target=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+"$target/debug/rat-acceptance" "$target/debug/rat" "$@"
+
+cell=$(mktemp -d "${TMPDIR:-/tmp}/rat-lifecycle.XXXXXX")
+trap 'rm -rf -- "$cell"' EXIT HUP INT TERM
+cargo install --locked --path crates/rat --root "$cell/prefix"
+binary=$cell/prefix/bin/rat
+test -x "$binary"
+"$binary" --version
+cargo uninstall --root "$cell/prefix" eternalist-rat
+test ! -e "$binary"
