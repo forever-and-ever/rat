@@ -249,6 +249,8 @@ Without explicit queries, the MCP reads each Target element: quantiles for
 numeric values, probabilities for Bool values and each Level. One readout
 admits at most 128 queries; select explicit queries to read a subset of larger
 Targets. A pending readout reports its route while the Ensemble is computed.
+Porcelain rounds numerical estimates to four significant digits. JSON
+retains their precision. Draw counts and Revision numbers are exact in both.
 
 ## Explanation law
 

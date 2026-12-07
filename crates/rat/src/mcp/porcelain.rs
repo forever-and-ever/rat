@@ -1,9 +1,11 @@
-use std::fmt::Write as _;
+mod readout;
+
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::{Fault, Result};
+use crate::{Fault, Result, presentation::figure};
 
 /// A selected tool result; neither renderer selects or truncates content.
 pub(super) struct Projection {
@@ -15,6 +17,7 @@ enum Form {
     Record,
     Outline(&'static str),
     Belief,
+    Drivers,
 }
 
 impl Projection {
@@ -28,7 +31,8 @@ impl Projection {
         Ok(Self::from_object(value))
     }
 
-    pub(super) const fn from_object(value: Value) -> Self {
+    pub(super) fn from_object(mut value: Value) -> Self {
+        omit_nulls(&mut value);
         Self {
             value,
             form: Form::Record,
@@ -42,6 +46,11 @@ impl Projection {
 
     pub(super) const fn with_belief(mut self) -> Self {
         self.form = Form::Belief;
+        self
+    }
+
+    pub(super) const fn with_drivers(mut self) -> Self {
+        self.form = Form::Drivers;
         self
     }
 
@@ -97,13 +106,15 @@ impl Projection {
                 if field == "targets"
                     && let Some(report) = value.as_object()
                 {
-                    belief(&mut out, report, "target");
+                    readout::belief(&mut out, report, "target");
                 } else if field != key && field != "sandtable" && field != "revision" {
                     field_line(&mut out, field, value, "");
                 }
             }
         } else if matches!(self.form, Form::Belief) {
-            belief(&mut out, fields, "query");
+            readout::belief(&mut out, fields, "query");
+        } else if matches!(self.form, Form::Drivers) {
+            readout::drivers(&mut out, fields);
         } else {
             record(&mut out, fields, "");
         }
@@ -111,59 +122,17 @@ impl Projection {
     }
 }
 
-fn belief(out: &mut String, report: &Map<String, Value>, label: &str) {
-    match report.get("status").and_then(Value::as_str) {
-        Some("pending") => {
-            let _ = writeln!(out, "route {} · pending", cell(report.get("route")));
+fn omit_nulls(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|_, value| !value.is_null());
+            fields.values_mut().for_each(omit_nulls);
         }
-        Some("unavailable") => {
-            let _ = writeln!(
-                out,
-                "belief unavailable · {} · {}",
-                cell(report.get("code")),
-                cell(report.get("message"))
-            );
+        Value::Array(items) => {
+            items.retain(|value| !value.is_null());
+            items.iter_mut().for_each(omit_nulls);
         }
-        Some("ready") if let Some(belief) = report.get("belief").and_then(Value::as_object) => {
-            let suspect = list(belief.get("suspect"), "; ");
-            let route = cell(belief.get("route"));
-            if suspect.is_empty() {
-                let _ = writeln!(out, "route {route} · not suspect");
-            } else {
-                let _ = writeln!(out, "route {route} · suspect: {suspect}");
-            }
-            if let Some(weight) = belief.get("reweight").and_then(Value::as_object) {
-                let kind = cell(weight.get("kind"));
-                if let Some(k) = weight.get("pareto_k") {
-                    let _ = writeln!(out, "PSIS · {kind} · Pareto k {}", scalar(k));
-                } else {
-                    let _ = writeln!(out, "PSIS · {kind}");
-                }
-            }
-            if let Some(answers) = belief.get("answers").and_then(Value::as_array) {
-                if answers
-                    .iter()
-                    .all(|answer| answer.get("kind").and_then(Value::as_str) == Some("summary"))
-                {
-                    let _ = writeln!(
-                        out,
-                        "{label} | mean | p5 | p25 | p50 | p75 | p95 | sd | draws | unit"
-                    );
-                    for answer in answers {
-                        let row = [
-                            "query", "mean", "p5", "p25", "p50", "p75", "p95", "sd", "draws",
-                            "unit",
-                        ]
-                        .map(|key| cell(answer.get(key)))
-                        .join(" | ");
-                        let _ = writeln!(out, "{row}");
-                    }
-                } else {
-                    rows(out, answers, "");
-                }
-            }
-        }
-        _ => record(out, report, ""),
+        _ => {}
     }
 }
 
@@ -214,32 +183,41 @@ fn field_line(out: &mut String, key: &str, value: &Value, indent: &str) {
 }
 
 fn rows(out: &mut String, items: &[Value], indent: &str) {
-    if let Some(Value::Object(first)) = items.first()
-        && !first.is_empty()
-        && items.iter().all(|row| {
-            row.as_object().is_some_and(|row| {
-                row.keys().eq(first.keys())
-                    && row.values().all(|cell| match cell {
-                        Value::Object(_) => false,
-                        Value::Array(values) => values
-                            .iter()
-                            .all(|value| !value.is_object() && !value.is_array()),
-                        _ => true,
-                    })
+    if let Some(table) = items
+        .iter()
+        .map(Value::as_object)
+        .collect::<Option<Vec<_>>>()
+        && table.iter().all(|row| {
+            row.values().all(|cell| match cell {
+                Value::Object(_) => false,
+                Value::Array(values) => values
+                    .iter()
+                    .all(|value| !value.is_object() && !value.is_array()),
+                _ => true,
             })
         })
     {
-        let header = first
-            .keys()
-            .map(|key| spelling(key))
-            .collect::<Vec<_>>()
-            .join(" | ");
-        let _ = writeln!(out, "{indent}{header}");
-        for row in items.iter().filter_map(Value::as_object) {
-            let row = row.values().map(scalar).collect::<Vec<_>>().join(" | ");
-            let _ = writeln!(out, "{indent}{row}");
+        let keys = table
+            .iter()
+            .flat_map(|row| row.keys())
+            .collect::<BTreeSet<_>>();
+        if !keys.is_empty() {
+            let header = keys
+                .iter()
+                .map(|key| spelling(key))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let _ = writeln!(out, "{indent}{header}");
+            for row in table {
+                let row = keys
+                    .iter()
+                    .map(|key| cell(row.get(*key)))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let _ = writeln!(out, "{indent}{row}");
+            }
+            return;
         }
-        return;
     }
     for item in items {
         match item {
@@ -271,6 +249,10 @@ fn scalar(value: &Value) -> String {
                 .collect::<Vec<_>>();
             format!("[{}]", entries.join(", "))
         }
+        Value::Number(number) if number.is_f64() => {
+            number.as_f64().map_or_else(|| "–".into(), figure)
+        }
+        Value::Null => "–".into(),
         scalar => scalar.to_string(),
     }
 }
