@@ -1,13 +1,44 @@
 //! Rat: a Bayesian sandtable.
 
+pub mod cache;
+pub mod configuration;
+pub mod data;
+pub mod inference;
 pub mod layout;
+pub mod mailbox;
+pub mod model;
+pub mod state;
 
-/// Run Rat as its arguments ask.
-pub fn run() {
-    match std::env::args_os().nth(1) {
-        Some(argument) if argument == "--version" || argument == "-V" => {
+mod disk;
+mod mcp;
+
+pub use disk::{Fault, Result};
+use eternalist_apps::{ApplicationPaths, ProductIdentity};
+use rat_contract::{PRODUCT_IDENTIFIER, PRODUCT_NAME};
+
+pub const PRODUCT: ProductIdentity = ProductIdentity::declare(PRODUCT_IDENTIFIER, PRODUCT_NAME);
+
+/// Resolve Rat's platform paths without creating them.
+///
+/// # Errors
+/// Returns a fault if the platform provides no application directories.
+pub fn application_paths() -> Result<ApplicationPaths> {
+    ApplicationPaths::claim(PRODUCT).map_err(Fault::Platform)
+}
+
+/// Run one Rat command.
+///
+/// # Errors
+/// Returns a fault if the command fails or its arguments are unknown.
+pub fn run() -> Result<()> {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    match arguments.as_slice() {
+        [] => println!("usage: rat [--version | mcp serve]"),
+        [argument] if argument == "--version" || argument == "-V" => {
             println!("rat {}", env!("CARGO_PKG_VERSION"));
         }
-        _ => println!("usage: rat [--version]"),
+        [group, command] if group == "mcp" && command == "serve" => return mcp::serve(),
+        _ => return Err(Fault::Input("usage: rat [--version | mcp serve]".into())),
     }
+    Ok(())
 }
