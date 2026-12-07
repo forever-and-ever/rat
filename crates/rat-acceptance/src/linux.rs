@@ -238,7 +238,7 @@ fn rpc(binary: &Path, name: &str, mut arguments: Value) -> Result<()> {
     )?;
     let hello = reply(&mut output, 1)?;
     ensure!(
-        hello["serverInfo"]["name"] == rat_contract::PRODUCT_IDENTIFIER,
+        hello["serverInfo"]["name"] == rat_contract::MCP_SERVER,
         "bad initialization: {hello}"
     );
     writeln!(

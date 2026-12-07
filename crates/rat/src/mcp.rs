@@ -17,7 +17,7 @@ use eternalist_apps::ApplicationPaths;
 use libmcp::{
     Generation, LifecycleState, OperationalLedger, RolloutState, RpcMethod, WorkerHandshakePhase,
 };
-use rat_contract::PRODUCT_NAME;
+use rat_contract::{MCP_SERVER, PRODUCT_NAME};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt as _,
     model::{
@@ -39,9 +39,6 @@ use crate::{
 
 use args::{Command, Render};
 use porcelain::Projection;
-
-/// The MCP server name; `.mcp-depot.toml` repeats it as `name`.
-const SERVER: &str = "rat";
 
 pub(super) fn serve() -> Result<()> {
     let paths = application_paths()?;
@@ -90,7 +87,7 @@ struct Server<I>(Arc<Worker<I>>);
 impl<I: Inference> ServerHandler for Server<I> {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(SERVER, env!("CARGO_PKG_VERSION")).with_title(PRODUCT_NAME))
+            .with_server_info(Implementation::new(MCP_SERVER, env!("CARGO_PKG_VERSION")).with_title(PRODUCT_NAME))
             .with_instructions("Rat builds Bayesian models and reads beliefs. No decisions, utilities or policies.")
     }
 

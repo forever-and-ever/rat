@@ -4,6 +4,8 @@
 pub const PRODUCT_IDENTIFIER: &str = "moe.eternalist.rat";
 /// Product display name.
 pub const PRODUCT_NAME: &str = "Rat";
+/// The MCP server's name in its initialization; `.mcp-depot.toml` repeats it.
+pub const MCP_SERVER: &str = "rat";
 /// Native UI contract revision.
 pub const UI_FINGERPRINT: &str = "rat.ui/1";
 
