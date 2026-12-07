@@ -1,0 +1,108 @@
+question "What explains diamond price variation?"
+
+plate direction = rows("diamonds-qr.csv")
+plate residual = rows("diamonds-residual.csv")
+plate coefficient = 1 ..= 24
+
+x0[direction] = column("diamonds-qr.csv", "x0")
+  gloss "Orthogonalized design column 0"
+
+x1[direction] = column("diamonds-qr.csv", "x1")
+  gloss "Orthogonalized design column 1"
+
+x2[direction] = column("diamonds-qr.csv", "x2")
+  gloss "Orthogonalized design column 2"
+
+x3[direction] = column("diamonds-qr.csv", "x3")
+  gloss "Orthogonalized design column 3"
+
+x4[direction] = column("diamonds-qr.csv", "x4")
+  gloss "Orthogonalized design column 4"
+
+x5[direction] = column("diamonds-qr.csv", "x5")
+  gloss "Orthogonalized design column 5"
+
+x6[direction] = column("diamonds-qr.csv", "x6")
+  gloss "Orthogonalized design column 6"
+
+x7[direction] = column("diamonds-qr.csv", "x7")
+  gloss "Orthogonalized design column 7"
+
+x8[direction] = column("diamonds-qr.csv", "x8")
+  gloss "Orthogonalized design column 8"
+
+x9[direction] = column("diamonds-qr.csv", "x9")
+  gloss "Orthogonalized design column 9"
+
+x10[direction] = column("diamonds-qr.csv", "x10")
+  gloss "Orthogonalized design column 10"
+
+x11[direction] = column("diamonds-qr.csv", "x11")
+  gloss "Orthogonalized design column 11"
+
+x12[direction] = column("diamonds-qr.csv", "x12")
+  gloss "Orthogonalized design column 12"
+
+x13[direction] = column("diamonds-qr.csv", "x13")
+  gloss "Orthogonalized design column 13"
+
+x14[direction] = column("diamonds-qr.csv", "x14")
+  gloss "Orthogonalized design column 14"
+
+x15[direction] = column("diamonds-qr.csv", "x15")
+  gloss "Orthogonalized design column 15"
+
+x16[direction] = column("diamonds-qr.csv", "x16")
+  gloss "Orthogonalized design column 16"
+
+x17[direction] = column("diamonds-qr.csv", "x17")
+  gloss "Orthogonalized design column 17"
+
+x18[direction] = column("diamonds-qr.csv", "x18")
+  gloss "Orthogonalized design column 18"
+
+x19[direction] = column("diamonds-qr.csv", "x19")
+  gloss "Orthogonalized design column 19"
+
+x20[direction] = column("diamonds-qr.csv", "x20")
+  gloss "Orthogonalized design column 20"
+
+x21[direction] = column("diamonds-qr.csv", "x21")
+  gloss "Orthogonalized design column 21"
+
+x22[direction] = column("diamonds-qr.csv", "x22")
+  gloss "Orthogonalized design column 22"
+
+x23[direction] = column("diamonds-qr.csv", "x23")
+  gloss "Orthogonalized design column 23"
+
+x24[direction] = column("diamonds-qr.csv", "x24")
+  gloss "Orthogonalized design column 24"
+
+b[coefficient] ~ Normal(mean: 0, sd: 1)
+  gloss "Coefficient of a centred predictor"
+
+intercept ~ StudentT(dof: 3, mean: 8, scale: 10)
+  gloss "Expected price at the predictor means"
+  because "Reference intercept prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/diamonds.stan"
+
+sigma ~ HalfStudentT(dof: 3, scale: 10)
+  gloss "Price residual scale"
+  because "Reference scale prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/diamonds.stan"
+
+df[residual] = column("diamonds-residual.csv", "df")
+  gloss "Residual degrees of freedom"
+
+orthogonal[direction] ~ Normal(mean: intercept * x0[direction] + b[1] * x1[direction] + b[2] * x2[direction] + b[3] * x3[direction] + b[4] * x4[direction] + b[5] * x5[direction] + b[6] * x6[direction] + b[7] * x7[direction] + b[8] * x8[direction] + b[9] * x9[direction] + b[10] * x10[direction] + b[11] * x11[direction] + b[12] * x12[direction] + b[13] * x13[direction] + b[14] * x14[direction] + b[15] * x15[direction] + b[16] * x16[direction] + b[17] * x17[direction] + b[18] * x18[direction] + b[19] * x19[direction] + b[20] * x20[direction] + b[21] * x21[direction] + b[22] * x22[direction] + b[23] * x23[direction] + b[24] * x24[direction], sd: sigma) = column("diamonds-qr.csv", "y")
+  gloss "Projected response"
+  because "Response projected into the design space" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/diamonds.json.zip"
+
+sse[residual] ~ Gamma(shape: df[residual] / 2, rate: 1 / (2 * sigma ^ 2)) = column("diamonds-residual.csv", "sse")
+  gloss "Squared residual in orthogonal complement"
+  because "SSE left after orthogonal projection" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/diamonds.json.zip"
+
+target b

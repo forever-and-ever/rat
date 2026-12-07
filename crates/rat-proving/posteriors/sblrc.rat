@@ -1,0 +1,36 @@
+question "What are the regression coefficients and noise scale?"
+
+plate sample = rows("sblrc.csv")
+plate term = 1 ..= 5
+
+x1[sample] = column("sblrc.csv", "x1")
+  gloss "Fixed design column 1"
+
+x2[sample] = column("sblrc.csv", "x2")
+  gloss "Fixed design column 2"
+
+x3[sample] = column("sblrc.csv", "x3")
+  gloss "Fixed design column 3"
+
+x4[sample] = column("sblrc.csv", "x4")
+  gloss "Fixed design column 4"
+
+x5[sample] = column("sblrc.csv", "x5")
+  gloss "Fixed design column 5"
+
+beta[term] ~ Normal(mean: 0, sd: 10)
+  gloss "Regression coefficient"
+  because "Reference coefficient prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/blr.stan"
+
+sigma ~ HalfNormal(sd: 10)
+  gloss "Residual standard deviation"
+  because "Reference residual prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/blr.stan"
+
+response[sample] ~ Normal(mean: beta[1] * x1[sample] + beta[2] * x2[sample] + beta[3] * x3[sample] + beta[4] * x4[sample] + beta[5] * x5[sample], sd: sigma) = column("sblrc.csv", "y")
+  gloss "Observed response"
+  because "Fixed regression design and response" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/sblrc.json.zip"
+
+target beta

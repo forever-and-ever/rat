@@ -1,0 +1,255 @@
+question "What are the acceleration trajectory and noise profile?"
+
+plate sample = rows("mcycle-gp.csv")
+plate mean_mode = 1 ..= 40
+plate scale_mode = 1 ..= 20
+
+m1[sample] = column("mcycle-gp.csv", "m1")
+  gloss "Fixed eigenfunction values"
+
+m2[sample] = column("mcycle-gp.csv", "m2")
+  gloss "Fixed eigenfunction values"
+
+m3[sample] = column("mcycle-gp.csv", "m3")
+  gloss "Fixed eigenfunction values"
+
+m4[sample] = column("mcycle-gp.csv", "m4")
+  gloss "Fixed eigenfunction values"
+
+m5[sample] = column("mcycle-gp.csv", "m5")
+  gloss "Fixed eigenfunction values"
+
+m6[sample] = column("mcycle-gp.csv", "m6")
+  gloss "Fixed eigenfunction values"
+
+m7[sample] = column("mcycle-gp.csv", "m7")
+  gloss "Fixed eigenfunction values"
+
+m8[sample] = column("mcycle-gp.csv", "m8")
+  gloss "Fixed eigenfunction values"
+
+m9[sample] = column("mcycle-gp.csv", "m9")
+  gloss "Fixed eigenfunction values"
+
+m10[sample] = column("mcycle-gp.csv", "m10")
+  gloss "Fixed eigenfunction values"
+
+m11[sample] = column("mcycle-gp.csv", "m11")
+  gloss "Fixed eigenfunction values"
+
+m12[sample] = column("mcycle-gp.csv", "m12")
+  gloss "Fixed eigenfunction values"
+
+m13[sample] = column("mcycle-gp.csv", "m13")
+  gloss "Fixed eigenfunction values"
+
+m14[sample] = column("mcycle-gp.csv", "m14")
+  gloss "Fixed eigenfunction values"
+
+m15[sample] = column("mcycle-gp.csv", "m15")
+  gloss "Fixed eigenfunction values"
+
+m16[sample] = column("mcycle-gp.csv", "m16")
+  gloss "Fixed eigenfunction values"
+
+m17[sample] = column("mcycle-gp.csv", "m17")
+  gloss "Fixed eigenfunction values"
+
+m18[sample] = column("mcycle-gp.csv", "m18")
+  gloss "Fixed eigenfunction values"
+
+m19[sample] = column("mcycle-gp.csv", "m19")
+  gloss "Fixed eigenfunction values"
+
+m20[sample] = column("mcycle-gp.csv", "m20")
+  gloss "Fixed eigenfunction values"
+
+m21[sample] = column("mcycle-gp.csv", "m21")
+  gloss "Fixed eigenfunction values"
+
+m22[sample] = column("mcycle-gp.csv", "m22")
+  gloss "Fixed eigenfunction values"
+
+m23[sample] = column("mcycle-gp.csv", "m23")
+  gloss "Fixed eigenfunction values"
+
+m24[sample] = column("mcycle-gp.csv", "m24")
+  gloss "Fixed eigenfunction values"
+
+m25[sample] = column("mcycle-gp.csv", "m25")
+  gloss "Fixed eigenfunction values"
+
+m26[sample] = column("mcycle-gp.csv", "m26")
+  gloss "Fixed eigenfunction values"
+
+m27[sample] = column("mcycle-gp.csv", "m27")
+  gloss "Fixed eigenfunction values"
+
+m28[sample] = column("mcycle-gp.csv", "m28")
+  gloss "Fixed eigenfunction values"
+
+m29[sample] = column("mcycle-gp.csv", "m29")
+  gloss "Fixed eigenfunction values"
+
+m30[sample] = column("mcycle-gp.csv", "m30")
+  gloss "Fixed eigenfunction values"
+
+m31[sample] = column("mcycle-gp.csv", "m31")
+  gloss "Fixed eigenfunction values"
+
+m32[sample] = column("mcycle-gp.csv", "m32")
+  gloss "Fixed eigenfunction values"
+
+m33[sample] = column("mcycle-gp.csv", "m33")
+  gloss "Fixed eigenfunction values"
+
+m34[sample] = column("mcycle-gp.csv", "m34")
+  gloss "Fixed eigenfunction values"
+
+m35[sample] = column("mcycle-gp.csv", "m35")
+  gloss "Fixed eigenfunction values"
+
+m36[sample] = column("mcycle-gp.csv", "m36")
+  gloss "Fixed eigenfunction values"
+
+m37[sample] = column("mcycle-gp.csv", "m37")
+  gloss "Fixed eigenfunction values"
+
+m38[sample] = column("mcycle-gp.csv", "m38")
+  gloss "Fixed eigenfunction values"
+
+m39[sample] = column("mcycle-gp.csv", "m39")
+  gloss "Fixed eigenfunction values"
+
+m40[sample] = column("mcycle-gp.csv", "m40")
+  gloss "Fixed eigenfunction values"
+
+frequency_average[mean_mode] = [1.0471975511966, 2.0943951023932, 3.14159265358979, 4.18879020478639, 5.23598775598299, 6.28318530717959, 7.33038285837618, 8.37758040957278, 9.42477796076938, 10.471975511966, 11.5191730631626, 12.5663706143592, 13.6135681655558, 14.6607657167524, 15.707963267949, 16.7551608191456, 17.8023583703422, 18.8495559215388, 19.8967534727354, 20.943951023932, 21.9911485751286, 23.0383461263251, 24.0855436775217, 25.1327412287183, 26.1799387799149, 27.2271363311115, 28.2743338823081, 29.3215314335047, 30.3687289847013, 31.4159265358979, 32.4631240870945, 33.5103216382911, 34.5575191894877, 35.6047167406843, 36.6519142918809, 37.6991118430775, 38.7463093942741, 39.7935069454707, 40.8407044966673, 41.8879020478639]
+  gloss "Square roots of reference Laplacian eigenvalues"
+  because "Fixed spectral frequencies" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/mcycle_gp.json.zip"
+
+sdgp_1 ~ HalfStudentT(dof: 3, scale: 36)
+  gloss "Marginal process scale"
+  because "Reference amplitude prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+lscale_1 ~ InverseGamma(shape: 1.124909, scale: 0.0177)
+  gloss "Process length scale"
+  because "Reference length scale prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+zgp_1[mean_mode] ~ Normal(mean: 0, sd: 1)
+  gloss "Standardized spectral weight"
+
+coefficient_average[mean_mode] = sdgp_1 * sqrt(sqrt(2 * 3.141592653589793) * lscale_1) * exp(-((lscale_1 * frequency_average[mean_mode]) ^ 2) / 4) * zgp_1[mean_mode]
+  gloss "Spectrally scaled model weight"
+  because "Square root of squared exponential spectral density" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+trend_average[sample] = coefficient_average[1] * m1[sample] + coefficient_average[2] * m2[sample] + coefficient_average[3] * m3[sample] + coefficient_average[4] * m4[sample] + coefficient_average[5] * m5[sample] + coefficient_average[6] * m6[sample] + coefficient_average[7] * m7[sample] + coefficient_average[8] * m8[sample] + coefficient_average[9] * m9[sample] + coefficient_average[10] * m10[sample] + coefficient_average[11] * m11[sample] + coefficient_average[12] * m12[sample] + coefficient_average[13] * m13[sample] + coefficient_average[14] * m14[sample] + coefficient_average[15] * m15[sample] + coefficient_average[16] * m16[sample] + coefficient_average[17] * m17[sample] + coefficient_average[18] * m18[sample] + coefficient_average[19] * m19[sample] + coefficient_average[20] * m20[sample] + coefficient_average[21] * m21[sample] + coefficient_average[22] * m22[sample] + coefficient_average[23] * m23[sample] + coefficient_average[24] * m24[sample] + coefficient_average[25] * m25[sample] + coefficient_average[26] * m26[sample] + coefficient_average[27] * m27[sample] + coefficient_average[28] * m28[sample] + coefficient_average[29] * m29[sample] + coefficient_average[30] * m30[sample] + coefficient_average[31] * m31[sample] + coefficient_average[32] * m32[sample] + coefficient_average[33] * m33[sample] + coefficient_average[34] * m34[sample] + coefficient_average[35] * m35[sample] + coefficient_average[36] * m36[sample] + coefficient_average[37] * m37[sample] + coefficient_average[38] * m38[sample] + coefficient_average[39] * m39[sample] + coefficient_average[40] * m40[sample]
+  gloss "Spectral contribution at each observation"
+
+s1[sample] = column("mcycle-gp.csv", "s1")
+  gloss "Fixed eigenfunction values"
+
+s2[sample] = column("mcycle-gp.csv", "s2")
+  gloss "Fixed eigenfunction values"
+
+s3[sample] = column("mcycle-gp.csv", "s3")
+  gloss "Fixed eigenfunction values"
+
+s4[sample] = column("mcycle-gp.csv", "s4")
+  gloss "Fixed eigenfunction values"
+
+s5[sample] = column("mcycle-gp.csv", "s5")
+  gloss "Fixed eigenfunction values"
+
+s6[sample] = column("mcycle-gp.csv", "s6")
+  gloss "Fixed eigenfunction values"
+
+s7[sample] = column("mcycle-gp.csv", "s7")
+  gloss "Fixed eigenfunction values"
+
+s8[sample] = column("mcycle-gp.csv", "s8")
+  gloss "Fixed eigenfunction values"
+
+s9[sample] = column("mcycle-gp.csv", "s9")
+  gloss "Fixed eigenfunction values"
+
+s10[sample] = column("mcycle-gp.csv", "s10")
+  gloss "Fixed eigenfunction values"
+
+s11[sample] = column("mcycle-gp.csv", "s11")
+  gloss "Fixed eigenfunction values"
+
+s12[sample] = column("mcycle-gp.csv", "s12")
+  gloss "Fixed eigenfunction values"
+
+s13[sample] = column("mcycle-gp.csv", "s13")
+  gloss "Fixed eigenfunction values"
+
+s14[sample] = column("mcycle-gp.csv", "s14")
+  gloss "Fixed eigenfunction values"
+
+s15[sample] = column("mcycle-gp.csv", "s15")
+  gloss "Fixed eigenfunction values"
+
+s16[sample] = column("mcycle-gp.csv", "s16")
+  gloss "Fixed eigenfunction values"
+
+s17[sample] = column("mcycle-gp.csv", "s17")
+  gloss "Fixed eigenfunction values"
+
+s18[sample] = column("mcycle-gp.csv", "s18")
+  gloss "Fixed eigenfunction values"
+
+s19[sample] = column("mcycle-gp.csv", "s19")
+  gloss "Fixed eigenfunction values"
+
+s20[sample] = column("mcycle-gp.csv", "s20")
+  gloss "Fixed eigenfunction values"
+
+frequency_spread[scale_mode] = [1.0471975511966, 2.0943951023932, 3.14159265358979, 4.18879020478639, 5.23598775598299, 6.28318530717959, 7.33038285837618, 8.37758040957278, 9.42477796076938, 10.471975511966, 11.5191730631626, 12.5663706143592, 13.6135681655558, 14.6607657167524, 15.707963267949, 16.7551608191456, 17.8023583703422, 18.8495559215388, 19.8967534727354, 20.943951023932]
+  gloss "Square roots of reference Laplacian eigenvalues"
+  because "Fixed spectral frequencies" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/mcycle_gp.json.zip"
+
+sdgp_sigma_1 ~ HalfStudentT(dof: 3, scale: 36)
+  gloss "Marginal process scale"
+  because "Reference amplitude prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+lscale_sigma_1 ~ InverseGamma(shape: 1.124909, scale: 0.0177)
+  gloss "Process length scale"
+  because "Reference length scale prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+zgp_sigma_1[scale_mode] ~ Normal(mean: 0, sd: 1)
+  gloss "Standardized spectral weight"
+
+coefficient_spread[scale_mode] = sdgp_sigma_1 * sqrt(sqrt(2 * 3.141592653589793) * lscale_sigma_1) * exp(-((lscale_sigma_1 * frequency_spread[scale_mode]) ^ 2) / 4) * zgp_sigma_1[scale_mode]
+  gloss "Spectrally scaled model weight"
+  because "Square root of squared exponential spectral density" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+trend_spread[sample] = coefficient_spread[1] * s1[sample] + coefficient_spread[2] * s2[sample] + coefficient_spread[3] * s3[sample] + coefficient_spread[4] * s4[sample] + coefficient_spread[5] * s5[sample] + coefficient_spread[6] * s6[sample] + coefficient_spread[7] * s7[sample] + coefficient_spread[8] * s8[sample] + coefficient_spread[9] * s9[sample] + coefficient_spread[10] * s10[sample] + coefficient_spread[11] * s11[sample] + coefficient_spread[12] * s12[sample] + coefficient_spread[13] * s13[sample] + coefficient_spread[14] * s14[sample] + coefficient_spread[15] * s15[sample] + coefficient_spread[16] * s16[sample] + coefficient_spread[17] * s17[sample] + coefficient_spread[18] * s18[sample] + coefficient_spread[19] * s19[sample] + coefficient_spread[20] * s20[sample]
+  gloss "Spectral contribution at each observation"
+
+intercept ~ StudentT(dof: 3, mean: -13, scale: 36)
+  gloss "Baseline acceleration"
+  because "Reference location prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+intercept_sigma ~ StudentT(dof: 3, mean: 0, scale: 10)
+  gloss "Baseline log noise"
+  because "Reference noise prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/accel_gp.stan"
+
+acceleration[sample] ~ Normal(mean: intercept + trend_average[sample], sd: exp(intercept_sigma + trend_spread[sample])) = column("mcycle-gp.csv", "y")
+  gloss "Observed motorbike acceleration"
+  because "Measured acceleration and fixed spectral design" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/mcycle_gp.json.zip"
+
+target intercept
+target intercept_sigma

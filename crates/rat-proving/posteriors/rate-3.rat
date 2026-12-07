@@ -1,0 +1,18 @@
+question "What is the success rate?"
+
+plate study = rows("rate-3.csv")
+
+theta ~ Beta(alpha: 1, beta: 1)
+  gloss "Common success probability"
+
+hits1[study] ~ Binomial(n: 10, p: theta) = column("rate-3.csv", "k1")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_3_data.json.zip"
+
+hits2[study] ~ Binomial(n: 10, p: theta) = column("rate-3.csv", "k2")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_3_data.json.zip"
+
+target theta

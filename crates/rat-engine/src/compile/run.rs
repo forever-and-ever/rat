@@ -40,6 +40,35 @@ pub(super) fn plan(graph: &Graph, evidence: bool) -> Result<(Route, Option<Assem
     Ok((Route::Smc, None))
 }
 
+/// An allocation-free gradient evaluator can be created for each worker.
+pub struct GradientProgram {
+    assembly: Assembly,
+    density: Value,
+}
+
+impl GradientProgram {
+    pub fn evaluator(&self) -> impl LogDensity + '_ {
+        Target::new(&self.assembly, self.density)
+    }
+}
+
+/// Compiles the scalar marginalized gradient without initializing chains.
+///
+/// # Errors
+/// Rejects a graph that cannot be lowered. Returns no evaluator on routes
+/// that do not use gradients.
+pub fn gradient_program(graph: &Graph) -> Result<Option<GradientProgram>, Error> {
+    let (_, assembly) = plan(graph, false)?;
+    let Some(assembly) = assembly else {
+        return Ok(None);
+    };
+    let Some(Density::Marginal(contraction)) = &assembly.density else {
+        return Err(Error::InvalidGraph("missing marginal gradient"));
+    };
+    let density = contraction.density;
+    Ok(Some(GradientProgram { assembly, density }))
+}
+
 /// Selects a route without drawing from it.
 ///
 /// # Errors

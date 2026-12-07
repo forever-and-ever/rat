@@ -1,0 +1,41 @@
+question "What are the regression coefficients and noise scale?"
+
+plate sample = rows("ark.csv")
+plate term = 1 ..= 5
+
+lag1[sample] = column("ark.csv", "lag1")
+  gloss "Fixed design column 1"
+
+lag2[sample] = column("ark.csv", "lag2")
+  gloss "Fixed design column 2"
+
+lag3[sample] = column("ark.csv", "lag3")
+  gloss "Fixed design column 3"
+
+lag4[sample] = column("ark.csv", "lag4")
+  gloss "Fixed design column 4"
+
+lag5[sample] = column("ark.csv", "lag5")
+  gloss "Fixed design column 5"
+
+alpha ~ Normal(mean: 0, sd: 10)
+  gloss "Autoregression intercept"
+  because "Reference intercept prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/arK.stan"
+
+beta[term] ~ Normal(mean: 0, sd: 10)
+  gloss "Autoregression lag coefficient"
+  because "Reference coefficient prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/arK.stan"
+
+sigma ~ HalfStudentT(dof: 1, scale: 2.5)
+  gloss "Innovation scale"
+  because "Reference half Cauchy prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/arK.stan"
+
+response[sample] ~ Normal(mean: alpha + beta[1] * lag1[sample] + beta[2] * lag2[sample] + beta[3] * lag3[sample] + beta[4] * lag4[sample] + beta[5] * lag5[sample], sd: sigma) = column("ark.csv", "y")
+  gloss "Observed response"
+  because "Fixed regression design and response" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/arK.json.zip"
+
+target beta

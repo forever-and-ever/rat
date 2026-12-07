@@ -1,0 +1,34 @@
+question "How does log radon depend on measurement floor?"
+
+plate floor_group = rows("radon-all.csv")
+
+floor[floor_group] = column("radon-all.csv", "floor")
+  gloss "Indicator for a non basement measurement"
+
+size[floor_group] = column("radon-all.csv", "size")
+  gloss "Number of measurements in each group"
+
+alpha ~ Normal(mean: 0, sd: 10)
+  gloss "Mean log radon in basements"
+  because "Reference intercept prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/radon_pooled.stan"
+
+beta ~ Normal(mean: 0, sd: 10)
+  gloss "Log radon increment on the other floor"
+  because "Reference floor effect prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/radon_pooled.stan"
+
+sigma_y ~ HalfNormal(sd: 1)
+  gloss "Residual log radon deviation"
+
+average[floor_group] ~ Normal(mean: alpha + beta * floor[floor_group], sd: sigma_y / sqrt(size[floor_group])) = column("radon-all.csv", "average")
+  gloss "Group average of log radon"
+  because "Sufficient mean statistics by floor" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/radon_all.json.zip"
+
+sse[floor_group] ~ Gamma(shape: (size[floor_group] - 1) / 2, rate: 1 / (2 * sigma_y ^ 2)) = column("radon-all.csv", "sse")
+  gloss "Within floor sum of squared deviations"
+  because "Sufficient residual statistics by floor" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/radon_all.json.zip"
+
+target beta

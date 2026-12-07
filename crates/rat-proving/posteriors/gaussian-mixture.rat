@@ -1,0 +1,41 @@
+question "Where are the ordered mixture components?"
+
+plate sample = rows("gaussian-mixture.csv")
+plate component = 1 ..= 2
+
+centre ~ Normal(mean: 0, sd: sqrt(2))
+  gloss "Middle of the ordered means"
+  because "Ordered normal midpoint variance" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/low_dim_gauss_mix.stan"
+
+gap ~ HalfNormal(sd: sqrt(2))
+  gloss "Half the separation"
+  because "Ordered normal difference scale" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/low_dim_gauss_mix.stan"
+
+mu[component] = if component == 1 { centre - gap } else { centre + gap }
+  gloss "Ordered component mean"
+
+sigma[component] ~ HalfNormal(sd: 2)
+  gloss "Component scale"
+  because "Reference scale prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/low_dim_gauss_mix.stan"
+
+mix[component] ~ Dirichlet(alpha: 5)
+  gloss "Mixture simplex"
+  because "Beta on first simplex component" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/low_dim_gauss_mix.stan"
+
+theta = mix[1]
+  gloss "First component probability"
+
+left[sample] ~ Bernoulli(p: theta)
+  gloss "Whether this observation used the first component"
+
+record[sample] ~ Normal(mean: if left[sample] { mu[1] } else { mu[2] }, sd: if left[sample] { sigma[1] } else { sigma[2] }) = column("gaussian-mixture.csv", "y")
+  gloss "Observed mixture outcome"
+  because "Published mixture observations" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/low_dim_gauss_mix.json.zip"
+
+target theta
+target mu

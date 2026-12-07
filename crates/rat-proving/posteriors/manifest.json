@@ -1,0 +1,151 @@
+{
+  "revision": "91027f9cdd13b7e76283fec3f2898f59d4b83ec4",
+  "cases": [
+    {
+      "name": "rate-1",
+      "reference": "Rate_1_data-Rate_1_model",
+      "data": [
+        "rate-1.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "rate-2",
+      "reference": "Rate_2_data-Rate_2_model",
+      "data": [
+        "rate-2.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "rate-3",
+      "reference": "Rate_3_data-Rate_3_model",
+      "data": [
+        "rate-3.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "rate-5",
+      "reference": "Rate_5_data-Rate_5_model",
+      "data": [
+        "rate-5.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "eight-schools-centered",
+      "reference": "eight_schools-eight_schools_noncentered",
+      "data": [
+        "eight-schools.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "eight-schools-noncentered",
+      "reference": "eight_schools-eight_schools_noncentered",
+      "data": [
+        "eight-schools.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "radon-all",
+      "reference": "radon_all-radon_pooled",
+      "data": [
+        "radon-all.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "radon-mn",
+      "reference": "radon_mn-radon_pooled",
+      "data": [
+        "radon-mn.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "sblrc",
+      "reference": "sblrc-blr",
+      "data": [
+        "sblrc.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "sblri",
+      "reference": "sblri-blr",
+      "data": [
+        "sblri.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "ark",
+      "reference": "arK-arK",
+      "data": [
+        "ark.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "arma",
+      "reference": "arma-arma11",
+      "data": [
+        "arma.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "gaussian-mixture",
+      "reference": "low_dim_gauss_mix-low_dim_gauss_mix",
+      "data": [
+        "gaussian-mixture.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "dogs",
+      "reference": "dogs-dogs",
+      "data": [
+        "dogs.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "dogs-hierarchical",
+      "reference": "dogs-dogs_hierarchical",
+      "data": [
+        "dogs.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "diamonds",
+      "reference": "diamonds-diamonds",
+      "data": [
+        "diamonds-qr.csv",
+        "diamonds-residual.csv"
+      ],
+      "mapping": {}
+    },
+    {
+      "name": "mcycle-gp",
+      "reference": "mcycle_gp-accel_gp",
+      "data": [
+        "mcycle-gp.csv"
+      ],
+      "mapping": {}
+    }
+  ],
+  "gaps": {
+    "radon_mn-radon_hierarchical_intercept_noncentered": "No reference draws at the pinned revision; pooled radon fixtures are not a substitute for a hierarchical reference.",
+    "hmm_example-hmm_example": "The forward recursion couples different preceding state components; Rat carries only one scalar own-element predecessor and cannot contract the cross-time discrete states.",
+    "garch-garch11": "Stan uses improper flat priors on real and positive parameters; Rat requires normalized priors.",
+    "wells_data-wells_dist": "Both coefficients have an improper flat prior.",
+    "kidiq-kidscore_momhsiq": "Regression coefficients have an improper flat prior.",
+    "one_comp_mm_elim_abs-one_comp_mm_elim_abs": "A parameter-dependent stiff ODE solver is not a Rat expression.",
+    "gp_pois_regr-gp_regr": "A deterministic parameter-dependent covariance Cholesky is not an LKJ draw."
+  }
+}

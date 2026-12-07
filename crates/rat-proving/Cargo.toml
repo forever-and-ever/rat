@@ -1,0 +1,18 @@
+[package]
+name = "rat-proving"
+description = "Posterior conformance, simulation calibration, and timing for Rat"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+eternalist-rat-engine.workspace = true
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
