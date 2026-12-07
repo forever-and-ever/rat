@@ -5,7 +5,7 @@ of the [proving ground](README.md). Conformance and timing ran together
 on native Slurm job array 61051. Each case used four chains on four
 distinct physical cores.
 
-## PosteriorDB
+## PosteriorDB baseline
 
 16 passed all comparisons. One failed. Seven candidate posteriors are
 listed separately as gaps. “Max error” is the largest absolute difference
@@ -62,7 +62,7 @@ loading and checking; gradient throughput excludes setup.
 | one_comp_mm_elim_abs-one_comp_mm_elim_abs | Requires a parameter-dependent stiff ODE solver. |
 | gp_pois_regr-gp_regr | Requires a deterministic Cholesky of a parameter-dependent covariance. |
 
-## Simulation-based calibration
+## Simulation-based calibration baseline
 
 128 replications per case, except for the independent sparse follow-up.
 The rank verdict is whether any ECDF crosses its simultaneous bands.
@@ -94,5 +94,61 @@ ties and produced four crossings (p = 0.00012). The corrected harness
 ranks both with the same independent likelihood and separately checks
 the engine likelihood on every lane. The rerun changed neither
 parameter-rank histogram. SMC's initial run (61050) already passed; the
-corrected tie handling preserves that verdict. No engine defect was
-established by these runs.
+corrected tie handling preserves that verdict. The baseline did not isolate the remaining engine failures.
+
+## NUTS follow-up
+
+### Funnel
+
+The compiled density and gradient at two points agree with the
+non-centred target. With log scale t and standard Normal states z₁ and z₂,
+the priors are independent; the likelihood still couples t and z₁ through
+exp(t)z₁. The original 110 warnings all involved retained divergences;
+only one replication had inadequate ESS and none had low E-BFMI.
+
+| Target acceptance and screen | Warmup | Divergent replications of 128 | Divergent transitions | Job |
+|---|---:|---:|---:|---:|
+| 0.90 | 240 | 110 | 325 | 61077 |
+| 0.90 | 1,000 | 99 | 249 | 61078 |
+| 0.99 | 240 | 11 | 14 | 61079 |
+| 0.99 | 1,000 | 14 | 17 | 61080 |
+| Pilot-selected ladder, divergences only | 240 | 91 | 208 | 61099 |
+| Pilot-selected ladder, including late warmup energy error | 240 | 69 | 140 | 61101 |
+
+All rank tests passed. The larger effect of acceptance rather than
+warmup length identifies integration error, not an ESS threshold or
+missing non-centring. Selection uses only discarded transitions; a clean
+pilot does not imply the retained transitions are divergence-free. The
+final ladder also passed the mixture, recurrence, sparse and Quantiles
+rank tests (61120); the mixture still recorded one low E-BFMI warning.
+
+### mcycle-gp
+
+The compiled log density matches an independent evaluation of the Stan
+equations at three 66-dimensional points within 10⁻¹⁰. All 198 gradient
+comparisons agreed with central differences within 10⁻⁶ × (1 + |gradient|).
+The translation uses Stan's standardized latent coefficients and the same
+log coordinates for positive parameters.
+
+The [reference metadata](https://github.com/stan-dev/posteriordb/blob/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/reference_posteriors/draws/info/mcycle_gp-accel_gp.info.json)
+reports zero divergences, maximum R̂ 1.00126 and minimum tail ESS 9,147.
+Stan used target acceptance 0.999, maximum tree depth 15 and 10,000
+warmup draws per chain. The Rat comparison with those controls used
+four chains rather than ten and did not thin.
+
+| Rat controls | Warmup | Retained divergences | Quantiles beyond 4 MCSE | Max error | Wall s | Job |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline, 0.90, depth 10 | 1,500 | 1,270 | 3 | 5.991 | 56.4 | 61051_16 |
+| Fixed 0.99, depth 12 | 1,500 | 4 | 1 | 4.526 | 182.5 | 61081 |
+| Divergence-only pilot ladder | 1,500 | 121 | 0 | 3.615 | 114.8 | 61100 |
+| Final ladder, all four chains at 0.99, depth 12 | 1,500 | 13 | 0 | 3.783 | 276.7 | 61116 |
+| Reference acceptance and depth | 10,000 | 0 | 0 | 2.731 | 1,264.6 | 61082 |
+
+The posterior requires finer integration than Rat's original fixed
+controls provided; neither the compiled parameterization nor a failure
+of the Stan reference explains the initial result. The final ladder
+passed all 17 conformance cases. The other 16 cases (61102) took 1.04
+times the baseline wall time at the median; 14 stayed on the fast rung
+in all chains. Making 0.99 unconditional took 2.16 times the baseline
+at the median (61083). The final ladder's mcycle fit remains suspect
+because of its 13 divergences and Pathfinder's Pareto k of 2.29.
