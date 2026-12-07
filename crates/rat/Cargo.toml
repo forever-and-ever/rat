@@ -1,0 +1,22 @@
+[package]
+name = "eternalist-rat"
+description = "Bayesian sandtable: agent-built probabilistic models drawn as plate diagrams"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+keywords = ["bayesian", "probabilistic", "inference", "mcp", "egui"]
+categories = ["science", "simulation", "gui"]
+autobins = false
+
+[lib]
+name = "rat"
+
+[[bin]]
+name = "rat"
+path = "src/main.rs"
+
+[lints]
+workspace = true

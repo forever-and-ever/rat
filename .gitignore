@@ -1,0 +1,7 @@
+/target/
+/.artifacts/
+/.worktrees/
+/references/
+/.codex
+/.claude/
+__pycache__/

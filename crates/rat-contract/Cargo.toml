@@ -1,0 +1,17 @@
+[package]
+name = "eternalist-rat-contract"
+description = "Rat product identity and native acceptance contract"
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+keywords = ["bayesian", "probabilistic"]
+categories = ["gui"]
+
+[lib]
+name = "rat_contract"
+
+[lints]
+workspace = true

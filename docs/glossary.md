@@ -1,0 +1,23 @@
+# Glossary
+
+- **Sandtable**: one saved model, named by a slug: its Revisions, attachments and Marks.
+- **Question**: the one question a model exists to answer, stated in its text.
+- **Revision**: one numbered, unchangeable model text with its author, time and reason.
+- **Node**: one named statement of a model: random, observed or computed.
+- **Constant node**: a computed node whose expression references no node.
+- **Plate**: an index set over which a node repeats: a range or the rows of an attachment.
+- **Target**: a node or element the model exists to estimate.
+- **Omission**: a stated thing the model leaves out.
+- **Gloss**: what a node is, in at most 12 words.
+- **Warrant**: why a node has its numbers: reason, Basis, asserter and sources.
+- **Basis**: the kind of evidence behind a Warrant: data, reference or judgment.
+- **Gambit**: a named list of operations that turns a model into a what-if; ≠ Revision.
+- **Proposal**: a Gambit the agent sends to the GUI through the runtime mailbox.
+- **Mark**: the owner's flag on a node, with an optional note and the agent's reply.
+- **Sight**: what the GUI shows: open Sandtable, selection, active Gambit, follow.
+- **Flare**: the agent's spotlight on nodes, with a note and an expiry.
+- **Ensemble**: the joint draws and diagnostics for one model text under one Gambit.
+- **Route**: how the conditioned set is drawn: forward, NUTS or SMC.
+- **Conditioned set**: the observed nodes and their random ancestors.
+- **Drivers**: each random node's share of a target's variance.
+- **Suspect**: an Ensemble that fails a diagnostic threshold.
