@@ -1,7 +1,7 @@
 use crate::numeric::{ScalarFamily, ScalarSupport};
 
-/// Tests whether a candidate kernel puts any mass outside a valid base kernel.
-pub fn support_contains(base: ScalarFamily<'_>, candidate: ScalarFamily<'_>) -> bool {
+// A prior ratio can represent only candidate mass on the base support.
+pub(crate) fn support_contains(base: ScalarFamily<'_>, candidate: ScalarFamily<'_>) -> bool {
     use ScalarFamily::Categorical;
 
     if !base.parameters_valid() || !candidate.parameters_valid() {

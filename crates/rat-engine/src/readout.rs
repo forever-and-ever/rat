@@ -1,9 +1,9 @@
 //! Diagnostics and sensitivity estimates over aligned draws.
 
-pub use support::support_contains;
-
 mod diagnostics;
+mod ensemble;
 mod importance;
+mod query;
 mod sensitivity;
 mod support;
 
@@ -13,10 +13,17 @@ use std::fmt::{self, Display, Formatter};
 pub use diagnostics::{
     ChainDiagnostic, NutsDiagnostic, diagnose, mcse_quantile, nuts_diagnostics, relative_efficiency,
 };
+pub use ensemble::{
+    Driver, DriverReadout, NoEstimate, QueryError, QueryReadout, QueryValue, Readout, RerunReason,
+    Reweight,
+};
+
 pub use importance::{ImportanceWeights, ParetoTail, psis};
 pub use sensitivity::{
     DriverInput, PowerScaling, ScaleSensitivity, VarianceShare, power_scaling, variance_share,
 };
+
+pub(crate) use support::support_contains;
 
 const MAX_R_HAT: f64 = 1.01;
 const MIN_ESS: f64 = 400.0;
@@ -137,6 +144,10 @@ fn sorted_indices(xs: &[f64]) -> Vec<usize> {
     order.sort_unstable_by(|&a, &b| xs[a].total_cmp(&xs[b]));
     order
 }
+
+#[cfg(test)]
+#[path = "../tests/readout/ensemble.rs"]
+mod ensemble_test;
 
 #[cfg(test)]
 #[path = "../tests/readout/reference.rs"]

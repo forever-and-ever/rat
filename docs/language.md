@@ -235,10 +235,15 @@ Queries read an Ensemble:
     quantile(<expr>, <probability>, … [| <condition>])
     corr(<expr>, <expr> [| <condition>])
 
-A bare reference returns the mean, the sd and the 5, 25, 50, 75 and 95 %
-quantiles. Expressions follow the model's rules; every plate is indexed by an
-integer or reduced. A condition after `|` keeps only the draws that satisfy
-it, and the answer states how many draws remain.
+A bare numeric reference returns the mean, standard deviation and
+5, 25, 50, 75 and 95 % quantiles. Use `P` for Bool and Level predicates.
+Expressions follow the model's rules; every plate is indexed by an integer
+or reduced. Standard deviation uses the empirical population variance, and
+quantiles invert the empirical cumulative distribution. Both account for
+importance weights when present. A condition after `|` retains only the
+draws that satisfy it. The answer reports their count, even if their total
+weight is zero. No estimate is reported when no weight remains or either
+operand of a correlation is constant.
 
 ## Explanation law
 
