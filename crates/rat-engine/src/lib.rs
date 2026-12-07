@@ -4,5 +4,6 @@
 //! `docs/engine.md`, both in the Rat repository.
 
 pub mod infer;
+pub mod numeric;
 pub mod program;
 pub mod readout;

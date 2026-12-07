@@ -2,7 +2,7 @@
 name = "eternalist-rat-engine"
 description = "Probabilistic modelling language, compiler and inference engine"
 edition.workspace = true
-license.workspace = true
+license = "MIT AND BSL-1.0"
 readme.workspace = true
 repository.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,8 @@ categories = ["science", "mathematics"]
 [dependencies]
 nuts-rs = { version = "0.19", default-features = false }
 rustfft = "6.4.1"
+siphasher = "1.0.4"
+spec_math = "0.1.6"
 statrs = { version = "0.19.1", default-features = false }
 
 [lib]

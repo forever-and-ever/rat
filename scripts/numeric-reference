@@ -1,0 +1,429 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["mpmath==1.3.0"]
+# ///
+"""Generate binary64 reference tables with 180-digit mpmath arithmetic."""
+
+from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
+
+import mpmath as mp
+
+type Real = mp.mpf
+type Row = tuple[str, Iterable[float], Iterable[Real]]
+
+mp.mp.dps = 180
+
+
+def row(name: str, args: Iterable[float], function: Callable[..., Real]) -> Row:
+    args = tuple(args)
+    return name, args, (function(*map(mp.mpf, args)),)
+
+
+def rows(
+    name: str, inputs: Iterable[tuple[float, ...]], function: Callable[..., Real]
+) -> Iterator[Row]:
+    for args in inputs:
+        yield row(name, args, function)
+
+
+def inverse(cdf: Callable[[Real], Real], p: Real, low: Real, high: Real) -> Real:
+    # Bisect in log coordinates so that the stopping criterion also resolves tiny roots.
+    for _ in range(75):
+        mid = (low + high) / 2
+        if cdf(mp.exp(mid)) < p:
+            low = mid
+        else:
+            high = mid
+    return mp.exp((low + high) / 2)
+
+
+def ibeta(a: Real, b: Real, x: Real) -> Real:
+    return mp.betainc(a, b, 0, x, regularized=True)
+
+
+def beta_ppf(a: Real, b: Real, p: Real) -> Real:
+    return inverse(lambda x: ibeta(a, b, x), p, mp.mpf(-3000), mp.mpf(0))
+
+
+def igamma(a: Real, x: Real) -> Real:
+    return mp.gammainc(a, 0, x, regularized=True)
+
+
+def qgamma(a: Real, x: Real) -> Real:
+    return mp.gammainc(a, x, mp.inf, regularized=True)
+
+
+def gamma_ppf(a: Real, p: Real) -> Real:
+    return inverse(lambda x: igamma(a, x), p, mp.mpf(-750), mp.log(1000 + 10 * a))
+
+
+def gamma_isf(a: Real, q: Real) -> Real:
+    return inverse(lambda x: -qgamma(a, x), -q, mp.mpf(-750), mp.log(1000 + 10 * a))
+
+
+def erfc_inv(p: Real) -> Real:
+    if p > 1:
+        return -erfc_inv(2 - p)
+    if p >= mp.mpf("1e-150"):
+        return mp.erfinv(1 - p)
+    start = mp.sqrt(-mp.log(p))
+    return mp.findroot(lambda x: mp.log(mp.erfc(x)) - mp.log(p), start)
+
+
+def normal_ppf(p: Real) -> Real:
+    return -mp.sqrt(2) * erfc_inv(2 * p)
+
+
+def student_abs_ppf(nu: Real, p: Real, q: Real) -> Real:
+    if p == 0:
+        return mp.mpf(0)
+    if p <= 0.5:
+        y = beta_ppf(mp.mpf("0.5"), nu / 2, p)
+        return mp.sqrt(nu * y / (1 - y))
+    y = beta_ppf(nu / 2, mp.mpf("0.5"), q)
+    return mp.sqrt(nu * (1 - y) / y)
+
+
+def student_ppf(nu: Real, p: Real) -> Real:
+    return mp.sign(p - 0.5) * student_abs_ppf(nu, abs(2 * p - 1), 2 * min(p, 1 - p))
+
+
+def discrete_ppf(mass: Callable[[int], Real], p: Real) -> Real:
+    cumulative = mp.mpf(0)
+    for k in range(10_000):
+        cumulative += mass(k)
+        if cumulative >= p:
+            return mp.mpf(k)
+    raise ArithmeticError("reference quantile exceeds the count fixture envelope")
+
+
+def special() -> Iterator[Row]:
+    for name, fn in (
+        ("ln_gamma", lambda x: mp.log(abs(mp.gamma(x)))),
+        ("digamma", mp.digamma),
+    ):
+        yield from rows(
+            name,
+            (
+                (x,)
+                for x in [
+                    -17.25,
+                    -1.3,
+                    0.002,
+                    0.5,
+                    1.0,
+                    1.4616321449683623,
+                    2.0,
+                    8.1,
+                    25.0,
+                    1e10,
+                ]
+            ),
+            fn,
+        )
+    yield from rows(
+        "ln_beta",
+        [(0.02, 17), (0.2, 0.1), (0.5, 2), (1, 1), (15, 21), (1e7, 1.7)],
+        lambda a, b: mp.log(mp.beta(a, b)),
+    )
+    for name, fn in (
+        ("beta_cdf", ibeta),
+        ("beta_survival", lambda a, b, x: ibeta(b, a, 1 - x)),
+    ):
+        yield from rows(
+            name,
+            [
+                (0.1, 0.3, 1e-130),
+                (0.95, 3, 0.2),
+                (3, 250, 0.2),
+                (40, 0.6, 0.9),
+                (50, 70, 0.4),
+                (0.001, 10, 1e-9),
+                (12, 1e10, 1e-9),
+                (2, 4, 0.9999999999999),
+            ],
+            fn,
+        )
+    yield from rows(
+        "beta_quantile",
+        [
+            (0.1, 0.3, 1e-12),
+            (0.1, 0.4, 0.03),
+            (0.3, 0.33, 0.99999999999999),
+            (0.7, 800, 0.3),
+            (40, 0.6, 0.2),
+            (8, 3, 0.95),
+            (1, 3, 1e-16),
+            (3, 1, 1e-20),
+            (170, 200, 0.1),
+            (0.1, 1e8, 0.95),
+            (2, 5, 1e-110),
+        ],
+        beta_ppf,
+    )
+    for name, fn in (("gamma_cdf", igamma), ("gamma_survival", qgamma)):
+        yield from rows(
+            name,
+            [
+                (0.01, 0.1),
+                (0.5, 1e-250),
+                (4.2, 0.03),
+                (3, 14),
+                (5, 190),
+                (60, 59),
+                (1300, 1301),
+                (1700, 2000),
+            ],
+            fn,
+        )
+    for name, fn in (
+        ("gamma_quantile", gamma_ppf),
+        ("gamma_quantile_complement", gamma_isf),
+    ):
+        yield from rows(
+            name,
+            [
+                (0.07, 1e-18),
+                (0.2, 0.001),
+                (0.3, 0.91),
+                (1, 0.5),
+                (4, 0.5),
+                (25, 0.95),
+                (1000, 1e-20),
+                (1200, 0.9999999999),
+                (3, 1e-100),
+            ],
+            fn,
+        )
+    for name, fn in (
+        ("erf", mp.erf),
+        ("erfc", mp.erfc),
+        ("normal_cdf", lambda x: mp.erfc(-x / mp.sqrt(2)) / 2),
+    ):
+        yield from rows(
+            name,
+            ((x,) for x in [-26, -5, -1, -0.125, -1e-60, 0, 1e-80, 0.2, 1, 7, 26]),
+            fn,
+        )
+    yield from rows(
+        "erf_inv",
+        (
+            (x,)
+            for x in [
+                -0.9999999999,
+                -0.6,
+                -0.12,
+                -1e-100,
+                0,
+                1e-280,
+                0.125,
+                0.1250000000001,
+                0.5,
+                0.99,
+            ]
+        ),
+        mp.erfinv,
+    )
+    yield from rows(
+        "erfc_inv",
+        (
+            (x,)
+            for x in [
+                5e-324,
+                1e-320,
+                1e-308,
+                1e-200,
+                0.07,
+                0.99,
+                1,
+                1.000000000001,
+                1.5,
+                1.9999999999,
+            ]
+        ),
+        erfc_inv,
+    )
+    yield from rows(
+        "normal_quantile",
+        (
+            (x,)
+            for x in [
+                5e-324,
+                1e-200,
+                1e-20,
+                0.05,
+                0.49999999999999994,
+                0.5,
+                0.95,
+                0.9999999999999999,
+            ]
+        ),
+        normal_ppf,
+    )
+    for name, fn in (
+        ("log1p", mp.log1p),
+        ("expm1", mp.expm1),
+        ("log1p_exp", lambda x: mp.log1p(mp.exp(x))),
+        ("inv_logit", lambda x: 1 / (1 + mp.exp(-x))),
+    ):
+        yield from rows(
+            name,
+            ((x,) for x in [-0.99999999999, -0.2, -1e-100, 0, 2e-60, 0.16, 10, 700]),
+            fn,
+        )
+    yield from rows(
+        "logit",
+        ((x,) for x in [1e-250, 0.01, 0.5, 0.5000000001, 0.9, 0.9999999999999]),
+        lambda p: mp.log(p / (1 - p)),
+    )
+    yield from rows(
+        "log_sum_exp",
+        [(1000, 999, 5), (-1000, -1000), (-1, -15, 5, 1), (0,)],
+        lambda *x: mp.log(mp.fsum(map(mp.exp, x))),
+    )
+
+
+def scalar() -> Iterator[Row]:
+    cases = (
+        ("normal", (-3, 2.5), lambda mu, sd, p: mu + sd * normal_ppf(p)),
+        (
+            "student_t",
+            (0.7, -1.3, 2.9),
+            lambda nu, mu, sd, p: mu + sd * student_ppf(nu, p),
+        ),
+        ("cauchy", (2, 3), lambda mu, sd, p: mu + sd * mp.tan(mp.pi * (p - 0.5))),
+        ("log_normal", (1.1, 0.09), lambda mu, sd, p: mp.exp(mu + sd * normal_ppf(p))),
+        ("gamma", (0.12, 2), lambda a, b, p: gamma_ppf(a, p) / b),
+        ("inverse_gamma", (0.35, 6), lambda a, b, p: b / gamma_isf(a, p)),
+        ("exponential", (2.1,), lambda rate, p: -mp.log1p(-p) / rate),
+        ("weibull", (0.8, 3.3), lambda k, scale, p: scale * (-mp.log1p(-p)) ** (1 / k)),
+        ("beta", (0.6, 1.7), beta_ppf),
+        ("uniform", (5.0, 6.7), lambda low, high, p: low + (high - low) * p),
+        (
+            "scaled_beta",
+            (0.14, 8.1, -3.5, 1.2),
+            lambda a, b, low, high, p: low + (high - low) * beta_ppf(a, b, p),
+        ),
+        ("half_normal", (1.7,), lambda sd, p: sd * mp.sqrt(2) * mp.erfinv(p)),
+        (
+            "half_student_t",
+            (9, 2),
+            lambda nu, sd, p: sd * student_abs_ppf(nu, p, 1 - p),
+        ),
+        ("bernoulli", (0.3,), lambda success, p: mp.mpf(p > 1 - success)),
+        (
+            "binomial",
+            (41, 0.23),
+            lambda n, q, p: discrete_ppf(
+                lambda k: mp.binomial(n, k) * q**k * (1 - q) ** (n - k), p
+            ),
+        ),
+        (
+            "beta_binomial",
+            (57, 0.6, 2.3),
+            lambda n, a, b, p: discrete_ppf(
+                lambda k: mp.binomial(n, k) * mp.beta(k + a, n - k + b) / mp.beta(a, b),
+                p,
+            ),
+        ),
+        (
+            "categorical",
+            (0.25, 0.5, 0.25),
+            lambda a, b, _c, p: mp.mpf(p > a) + mp.mpf(p > a + b),
+        ),
+        (
+            "poisson",
+            (64,),
+            lambda rate, p: discrete_ppf(
+                lambda k: mp.exp(-rate) * rate**k / mp.factorial(k), p
+            ),
+        ),
+        (
+            "negative_binomial",
+            (22, 2.5),
+            lambda mu, phi, p: discrete_ppf(
+                lambda k: (
+                    mp.binomial(k + phi - 1, k)
+                    * (phi / (mu + phi)) ** phi
+                    * (mu / (mu + phi)) ** k
+                ),
+                p,
+            ),
+        ),
+        ("geometric", (0.07,), lambda q, p: mp.ceil(mp.log1p(-p) / mp.log1p(-q)) - 1),
+    )
+    for name, args, fn in cases:
+        yield from rows(
+            name,
+            ((*args, p) for p in [1e-11, 0.08, 0.25, 0.5, 0.75, 0.9, 0.99999999999]),
+            fn,
+        )
+    yield row(
+        "student_t",
+        (0.065, 0, 1, 1e-16),
+        lambda nu, mu, sd, p: mu + sd * student_ppf(nu, p),
+    )
+    yield row(
+        "half_student_t",
+        (3, 2, 1e-200),
+        lambda nu, sd, p: sd * student_abs_ppf(nu, p, 1 - p),
+    )
+
+
+def joint() -> Iterator[Row]:
+    uniforms = (0.03, 0.27, 0.88)
+    p, q, r = map(mp.mpf, uniforms)
+    x = beta_ppf(mp.mpf("0.3"), mp.mpf("5.5"), p)
+    y = beta_ppf(mp.mpf("1.5"), mp.mpf(4), q)
+    yield "dirichlet", uniforms[:2], [x, (1 - x) * y, (1 - x) * (1 - y)]
+
+    high, low = mp.mpf("1.7"), mp.mpf("1.2")
+    a = 2 * beta_ppf(high, high, p) - 1
+    b = 2 * beta_ppf(high, high, q) - 1
+    c = 2 * beta_ppf(low, low, r) - 1
+    rem = mp.sqrt(1 - b * b)
+    yield (
+        "lkj",
+        uniforms,
+        [mp.mpf(1), a, mp.sqrt(1 - a * a), b, c * rem, rem * mp.sqrt(1 - c * c)],
+    )
+
+    z = tuple(map(normal_ppf, (p, q, r)))
+    yield (
+        "mv_normal",
+        uniforms,
+        [
+            2 + z[0],
+            -1 + 2 * (mp.mpf("0.6") * z[0] + mp.mpf("0.8") * z[1]),
+            mp.mpf("0.5")
+            * (-mp.mpf("0.8") * z[0] + mp.mpf("0.36") * z[1] + mp.mpf("0.48") * z[2]),
+        ],
+    )
+
+
+def write(path: Path, cases: Iterable[Row]) -> None:
+    with path.open("w") as file:
+        file.write("# function\tinputs\toutputs (rounded to binary64)\n")
+        for name, args, expected in cases:
+            given = " ".join(map(str, args))
+            oracle = " ".join(str(float(x)) for x in expected)
+            file.write(f"{name}\t{given}\t{oracle}\n")
+
+
+def main() -> None:
+    root = (
+        Path(__file__).resolve().parents[1]
+        / "crates"
+        / "rat-engine"
+        / "tests"
+        / "numeric"
+    )
+    write(root / "special.tsv", special())
+    write(root / "scalar.tsv", scalar())
+    write(root / "joint.tsv", joint())
+
+
+if __name__ == "__main__":
+    main()
