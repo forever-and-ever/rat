@@ -1,8 +1,11 @@
 //! Diagnostics and sensitivity estimates over aligned draws.
 
+pub use support::support_contains;
+
 mod diagnostics;
 mod importance;
 mod sensitivity;
+mod support;
 
 use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
@@ -42,6 +45,8 @@ pub enum ReadoutError {
     ShortChain { minimum: usize },
     LengthMismatch,
     InvalidProbability,
+    InvalidBooleanDraw { index: usize },
+    MissingLogParts,
     InvalidRelativeEfficiency,
     NoFiniteImportanceRatio,
     InvalidImportanceRatio { index: usize },
@@ -59,6 +64,12 @@ impl Display for ReadoutError {
             }
             Self::LengthMismatch => formatter.write_str("draw columns have different lengths"),
             Self::InvalidProbability => formatter.write_str("probability must lie in (0, 1)"),
+            Self::InvalidBooleanDraw { index } => {
+                write!(formatter, "expected a Bool draw at offset {index}")
+            }
+            Self::MissingLogParts => {
+                formatter.write_str("posterior draws have no log prior or likelihood")
+            }
             Self::InvalidRelativeEfficiency => {
                 formatter.write_str("relative efficiency must be finite and positive")
             }
@@ -71,6 +82,21 @@ impl Display for ReadoutError {
 }
 
 impl std::error::Error for ReadoutError {}
+
+#[derive(Clone, Copy, Debug)]
+enum Mass<'a> {
+    Uniform,
+    Importance(&'a [f64]),
+}
+
+impl Mass<'_> {
+    fn at(self, i: usize) -> f64 {
+        match self {
+            Self::Uniform => 1.0,
+            Self::Importance(weights) => weights[i],
+        }
+    }
+}
 
 fn validate(draws: &[f64]) -> Result<(), ReadoutError> {
     if draws.is_empty() {

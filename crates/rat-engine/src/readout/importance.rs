@@ -71,6 +71,23 @@ pub fn psis(
     Ok(ImportanceWeights { weights, tail })
 }
 
+pub(super) fn psis_for_chains(
+    log_ratios: &[f64],
+    chain_ends: &[usize],
+) -> Result<ImportanceWeights, ReadoutError> {
+    let reff = if chain_ends.is_empty() {
+        1.0
+    } else {
+        let max = log_ratios.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if !max.is_finite() {
+            return psis(log_ratios, 1.0);
+        }
+        let raw: Vec<_> = log_ratios.iter().map(|x| (x - max).exp()).collect();
+        super::relative_efficiency(&raw, chain_ends)?
+    };
+    psis(log_ratios, reff)
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

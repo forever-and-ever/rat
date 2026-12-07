@@ -187,8 +187,7 @@ impl Checker<'_> {
         reference: &syntax::Reference,
         span: Span,
     ) -> Option<Expr> {
-        let axes = self.shells[id.0].plates.clone();
-        let (value_type, dimension) = if scope.node == Some(id) {
+        let (axes, value_type, dimension) = if scope.node == Some(id) {
             let Some((_, initial)) = scope.recurrence else {
                 return self.refuse(
                     span,
@@ -196,7 +195,11 @@ impl Checker<'_> {
                     "self-reference is not available here",
                 );
             };
-            (initial.value_type.clone(), initial.dimension.clone())
+            (
+                self.shells[id.0].plates.clone(),
+                initial.value_type.clone(),
+                initial.dimension.clone(),
+            )
         } else {
             let node = self.nodes[id.0].as_ref()?;
             if matches!(node.value_type, Type::Correlation(_)) {
@@ -206,7 +209,11 @@ impl Checker<'_> {
                     "an LKJ node is only an MvNormal corr argument",
                 );
             }
-            (node.value_type.clone(), node.dimension.clone())
+            (
+                node.plates.clone(),
+                node.value_type.clone(),
+                node.dimension.clone(),
+            )
         };
         let lag = (scope.node == Some(id))
             .then_some(scope.recurrence)
@@ -310,7 +317,7 @@ impl Checker<'_> {
         }
     }
 
-    fn boolean(&mut self, expr: &Expr) -> Option<()> {
+    pub(super) fn boolean(&mut self, expr: &Expr) -> Option<()> {
         if expr.value_type == Type::Bool {
             Some(())
         } else {
