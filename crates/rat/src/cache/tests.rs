@@ -52,6 +52,7 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
         }],
         diagnostics: Diagnostics::default(),
         densities: None,
+        log_evidence: None,
     };
     let first = cache.claim(inputs.clone())?;
     first.publish(origin.clone(), layout.clone(), repeat_n(1.0, 75_000))?;

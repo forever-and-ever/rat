@@ -8,6 +8,7 @@ use std::{
     time::SystemTime,
 };
 
+use rat_engine::readout::SuspectReason;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -127,13 +128,30 @@ pub struct DensityColumns {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Diagnostics {
-    pub suspect: Vec<String>,
-    pub split_rhat: Option<f64>,
-    pub bulk_ess: Option<f64>,
-    pub tail_ess: Option<f64>,
-    pub divergences: Option<u64>,
-    pub e_bfmi: Option<f64>,
-    pub pareto_k: Option<f64>,
+    pub suspect: Vec<StoredSuspectReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StoredSuspectReason(#[serde(with = "SuspectRecord")] pub SuspectReason);
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    remote = "SuspectReason",
+    tag = "kind",
+    content = "reading",
+    rename_all = "snake_case"
+)]
+enum SuspectRecord {
+    RHat(f64),
+    RHatUnavailable,
+    BulkEss(f64),
+    TailEss(f64),
+    Divergences { chain: usize, count: usize },
+    EnergyBfmi { chain: usize, value: f64 },
+    EnergyBfmiUnavailable { chain: usize },
+    ParetoK(f64),
+    ParetoKUnavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,6 +162,7 @@ pub struct Layout {
     pub nodes: Vec<NodeColumn>,
     pub diagnostics: Diagnostics,
     pub densities: Option<DensityColumns>,
+    pub log_evidence: Option<f64>,
 }
 
 impl Layout {
@@ -360,6 +379,12 @@ impl Claim<'_> {
         let dir = self.cache.ensemble_dir(&self.key);
         let path = dir.join("manifest.toml");
         let Some(mut manifest) = disk::read::<Manifest>(&path)? else {
+            if disk::absent(fs::metadata(&dir), &dir)?.is_some() {
+                return Err(Fault::Corrupt {
+                    path,
+                    detail: "Ensemble directory has no manifest".into(),
+                });
+            }
             return Ok(None);
         };
         let invalid = || Fault::Corrupt {
@@ -398,6 +423,17 @@ impl Claim<'_> {
             remaining: count / DRAW_BYTES,
             _claim: self,
         }))
+    }
+
+    /// Evict the entry under this claim before recomputing it.
+    ///
+    /// # Errors
+    /// Returns a fault if the cache entry cannot be removed.
+    pub fn discard(&mut self) -> Result<()> {
+        let _publisher = Lock::acquire(&self.cache.root.join("claims/retention.lock"))?;
+        let dir = self.cache.ensemble_dir(&self.key);
+        disk::absent(fs::remove_dir_all(&dir), &dir)?;
+        Ok(())
     }
 
     /// Publish a complete Ensemble under this claim.
