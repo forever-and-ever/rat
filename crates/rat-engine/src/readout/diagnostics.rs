@@ -1,6 +1,6 @@
+use crate::numeric::special::{beta_quantile, normal_quantile};
 use rustfft::FftPlanner;
 use rustfft::num_complex::Complex64;
-use statrs::distribution::{ContinuousCDF, Normal};
 
 use super::{
     MAX_R_HAT, MIN_E_BFMI, MIN_ESS, ReadoutError, SuspectReason, count, magnitude, mean, same_draw,
@@ -135,7 +135,7 @@ pub fn mcse_quantile(
     reason = "indices are bounded by the slice"
 )]
 fn quantile_mcse(sorted: &[f64], ess: f64, p: f64) -> f64 {
-    let q = |prob| statrs::function::beta::inv_beta_reg(1.0 + ess * p, 1.0 + ess * (1.0 - p), prob);
+    let q = |prob| beta_quantile(1.0 + ess * p, 1.0 + ess * (1.0 - p), prob);
     let n = count(sorted.len());
     let lower = (q(0.158_655_3) * n - 1.0).floor().max(0.0) as usize;
     let upper = (q(0.841_344_7) * n - 1.0).ceil().max(0.0).min(n - 1.0) as usize;
@@ -280,11 +280,10 @@ fn normal_scores(xs: &[f64]) -> Vec<f64> {
     let mut scores = vec![0.0; xs.len()];
     let mut start = 0;
     let n = count(xs.len());
-    let normal = Normal::standard();
     while start < order.len() {
         let end = start + order[start..].partition_point(|&i| same_draw(xs[i], xs[order[start]]));
         let average_rank = f64::midpoint(count(start) + 1.0, count(end));
-        let score = normal.inverse_cdf((average_rank - 0.375) / (n + 0.25));
+        let score = normal_quantile((average_rank - 0.375) / (n + 0.25));
         for &i in &order[start..end] {
             scores[i] = score;
         }

@@ -16,7 +16,6 @@ nuts-rs = { version = "0.19", default-features = false }
 rustfft = "6.4.1"
 siphasher = "1.0.4"
 spec_math = "0.1.6"
-statrs = { version = "0.19.1", default-features = false }
 
 [lib]
 name = "rat_engine"
