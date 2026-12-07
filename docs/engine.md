@@ -81,8 +81,11 @@ free set and the computed nodes are then evaluated forward for each draw.
 3. **SMC**: any other conditioned set, or a request for the model evidence.
    Adaptive tempering from prior to posterior, systematic resampling,
    Metropolis rejuvenation of discrete nodes and random-walk rejuvenation of
-   continuous coordinates scaled by the particle covariance. Reports the log
-   evidence.
+   continuous coordinates scaled by the weighted particle covariance. Each
+   step advances as far as an incremental ESS of at least 80 % of the
+   particle count permits. The log evidence includes the prior mass of the
+   positive-likelihood support and the successive log mean incremental
+   weights, with that support restriction accounted for only once.
 
 Draw, chain and particle counts come from the configuration
 (`docs/format.md`).
