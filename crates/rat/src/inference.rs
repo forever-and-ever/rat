@@ -23,6 +23,7 @@ pub struct InferenceInput<'a> {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Belief {
+    #[serde(with = "crate::cache::RouteWire")]
     pub route: Route,
     pub suspect: Vec<String>,
     pub answers: Vec<Answer>,
@@ -43,6 +44,7 @@ pub struct Statistic {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Drivers {
+    #[serde(with = "crate::cache::RouteWire")]
     pub route: Route,
     pub suspect: Vec<String>,
     pub drivers: Vec<Driver>,
@@ -59,8 +61,13 @@ pub struct Driver {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum BeliefProgress {
-    Ready { belief: Belief },
-    Pending { route: Route },
+    Ready {
+        belief: Belief,
+    },
+    Pending {
+        #[serde(with = "crate::cache::RouteWire")]
+        route: Route,
+    },
 }
 
 pub trait Inference: Send + Sync + 'static {

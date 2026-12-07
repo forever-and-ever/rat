@@ -43,7 +43,7 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
     let layout = Layout {
         route: Route::Forward,
         draws: 75_000,
-        chain_boundaries: vec![0, 75_000],
+        chain_boundaries: Vec::new(),
         nodes: vec![NodeColumn {
             node: "x".into(),
             plates: Vec::new(),

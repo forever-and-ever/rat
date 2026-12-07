@@ -1,5 +1,7 @@
 //! Ensemble custody, publication and retention.
 
+mod posterior;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -8,6 +10,7 @@ use std::{
     time::SystemTime,
 };
 
+pub use rat_engine::compile::Route;
 use rat_engine::readout::SuspectReason;
 use serde::{Deserialize, Serialize};
 
@@ -98,9 +101,9 @@ impl Inputs {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Route {
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Route", rename_all = "snake_case")]
+pub(crate) enum RouteWire {
     Forward,
     Nuts,
     Smc,
@@ -156,6 +159,7 @@ enum SuspectRecord {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
+    #[serde(with = "RouteWire")]
     pub route: Route,
     pub draws: u32,
     pub chain_boundaries: Vec<u32>,
@@ -167,14 +171,14 @@ pub struct Layout {
 
 impl Layout {
     fn value_count(&self) -> Option<u64> {
+        let chains = &self.chain_boundaries;
         if self.draws == 0
             || self.nodes.is_empty()
-            || self.chain_boundaries.first() != Some(&0)
-            || self.chain_boundaries.last() != Some(&self.draws)
-            || !self
-                .chain_boundaries
-                .windows(2)
-                .all(|ends| ends[0] < ends[1])
+            || (!chains.is_empty()
+                && (self.route != Route::Nuts
+                    || chains.first() != Some(&0)
+                    || chains.last() != Some(&self.draws)
+                    || !chains.windows(2).all(|ends| ends[0] < ends[1])))
         {
             return None;
         }
@@ -397,7 +401,7 @@ impl Claim<'_> {
             .and_then(|n| n.checked_mul(DRAW_BYTES))
             .ok_or_else(invalid)?;
         let file = dir.join("draws.f64");
-        let draws = File::open(&file).at(&file)?;
+        let draws = disk::absent(File::open(&file), &file)?.ok_or_else(invalid)?;
         if draws.metadata().at(&file)?.len() != count
             || manifest.key != self.key
             || manifest.inputs != self.inputs

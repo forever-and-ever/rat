@@ -421,6 +421,7 @@ impl Fault {
             Self::Missing(_) => "not_found",
             Self::Conflict(_) => "conflict",
             Self::InferenceUnavailable => "inference_unavailable",
+            Self::Inference(_) => "inference_failed",
             Self::CacheFull => "cache_full",
             Self::Busy => "busy",
             Self::Configuration(_) => "configuration",
