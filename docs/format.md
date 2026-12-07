@@ -52,9 +52,10 @@ changes.
 A writer serializes the Revision to `sandtables/<slug>/tmp/<random>`, syncs
 it, and hard-links it to `revisions/<number>.toml`. When that name exists the
 write is a conflict: the writer removes its temporary file and re-reads the
-head. A patch whose operations touch only nodes unchanged since its base is
-rebased onto the new head; any other conflict is refused, naming the nodes
-both sides changed. Readers ignore `tmp/`.
+head. A patch rebases if its edited items and attachment bindings are
+unchanged between its base and the head. A rename also edits its references,
+including references added since the base. Rat refuses any overlap and names
+the conflicting items. Readers ignore `tmp/`.
 
 The Sandtable's `tmp/writer.lock` serializes publication and Mark updates.
 A writer reaps abandoned scratch files under this lock. Attachments needed

@@ -1,59 +1,303 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::{self, Display, Formatter},
+};
+
+use rat_engine::syntax::{self, Definition, Edit, Item, Model, Node};
 use serde_json::{Value, json};
 
 use crate::{
     Fault, Result,
-    data::{CheckedRevision, Revision, Sandtable},
+    data::{AttachmentName, CheckedRevision, Revision, Sandtable, StagedAttachment},
+    model::{self, Bindings, Unpublished, collect_errors, diagnostics},
 };
 
 use super::args::{PatchOp, ReadView};
 
-pub(super) fn draft(_: &str) -> Result<CheckedRevision> {
-    Err(Fault::CheckerUnavailable)
+pub(super) struct PatchEdits {
+    syntax: Vec<Edit>,
+    attachments: BTreeMap<AttachmentName, StagedAttachment>,
+    intent: BTreeSet<Slot>,
 }
 
-pub(super) fn patch(
-    _: &Sandtable,
-    _: &Revision,
-    _: &Revision,
-    ops: &[PatchOp],
-) -> Result<CheckedRevision> {
-    for operation in ops {
-        match operation {
-            PatchOp::Put { statement } | PatchOp::Plate { statement } => {
-                let _ = statement;
-            }
-            PatchOp::Drop { node } | PatchOp::DropPlate { name: node } => {
-                let _ = node;
-            }
-            PatchOp::Rename { from, to } => {
-                let _ = (from, to);
-            }
-            PatchOp::Attach { name, csv_path } => {
-                let _ = (name, csv_path);
-            }
-            PatchOp::Omit { text } | PatchOp::Unomit { text } | PatchOp::Question { text } => {
-                let _ = text;
-            }
-            PatchOp::Target { reference } | PatchOp::Untarget { reference } => {
-                let _ = reference;
+enum Op {
+    Model(Edit),
+    Attachment(AttachmentName, StagedAttachment),
+}
+
+impl PatchEdits {
+    pub(super) fn read(ops: Vec<PatchOp>) -> Result<Self> {
+        let mut patch = Self {
+            syntax: Vec::new(),
+            attachments: BTreeMap::new(),
+            intent: BTreeSet::new(),
+        };
+        for op in collect_errors(ops.into_iter().enumerate().map(|(i, op)| {
+            parse(op).map_err(|error| Fault::Input(format!("operation {}: {error}", i + 1)))
+        }))? {
+            match op {
+                Op::Model(edit) => {
+                    patch.intent.extend(intent(&edit));
+                    patch.syntax.push(edit);
+                }
+                Op::Attachment(name, attachment) => {
+                    patch.intent.insert(Slot::Attachment(name.clone()));
+                    patch.attachments.insert(name, attachment);
+                }
             }
         }
+        Ok(patch)
     }
-    Err(Fault::CheckerUnavailable)
+
+    pub(super) fn stage(
+        &self,
+        table: &Sandtable,
+        base: &Revision,
+        head: &Revision,
+    ) -> Result<CheckedRevision> {
+        let base_model = model::model(base)?;
+        let edited = syntax::edit(&base_model, &self.syntax).map_err(diagnostics)?;
+        let (attachments, pending) = self.bind(&head.attachments);
+        if base.number == head.number {
+            return model::checked(table, &edited, attachments, pending);
+        }
+
+        let head_model = model::model(head)?;
+        let mut concurrent = altered(&base_model, &head_model);
+        concurrent.extend(
+            changed(&base.attachments, &head.attachments)
+                .cloned()
+                .map(Slot::Attachment),
+        );
+
+        let mut ours = self.intent.clone();
+        ours.extend(altered(&base_model, &edited));
+        refuse_overlap(&concurrent, &ours)?;
+        let rebased = syntax::edit(&head_model, &self.syntax).map_err(diagnostics)?;
+        // A renamed node can have acquired new dependants since the base.
+        ours.extend(altered(&head_model, &rebased));
+        refuse_overlap(&concurrent, &ours)?;
+        model::checked(table, &rebased, attachments, pending)
+    }
+
+    fn bind(&self, bindings: &Bindings) -> (Bindings, Unpublished) {
+        let mut bindings = bindings.clone();
+        let mut pending = Unpublished::new();
+        for (name, attachment) in &self.attachments {
+            bindings.insert(name.clone(), attachment.hash.clone());
+            pending
+                .entry(attachment.hash.clone())
+                .or_insert_with(|| attachment.bytes.clone());
+        }
+        (bindings, pending)
+    }
+}
+
+fn parse(operation: PatchOp) -> Result<Op> {
+    let edit = match operation {
+        PatchOp::Put { statement } => Edit::Put(Box::new(
+            syntax::parse_node(&statement).map_err(diagnostics)?,
+        )),
+        PatchOp::Drop { node } => Edit::Drop(node),
+        PatchOp::Rename { from, to } => Edit::Rename { from, to },
+        PatchOp::Plate { statement } => {
+            Edit::Plate(syntax::parse_plate(&statement).map_err(diagnostics)?)
+        }
+        PatchOp::DropPlate { name } => Edit::DropPlate(name),
+        PatchOp::Attach { name, csv_path } => {
+            let path = libmcp::normalize_local_path(&csv_path, None)
+                .map_err(|error| Fault::Input(error.to_string()))?;
+            if !path.is_absolute() {
+                return Err(Fault::Input(
+                    "csv_path must be absolute or a local file URI".into(),
+                ));
+            }
+            return Ok(Op::Attachment(name, StagedAttachment::read(&path)?));
+        }
+        PatchOp::Omit { text } => Edit::Omit(text),
+        PatchOp::Unomit { text } => Edit::Unomit(text),
+        PatchOp::Target { reference } => {
+            Edit::Target(syntax::parse_reference(&reference).map_err(diagnostics)?)
+        }
+        PatchOp::Untarget { reference } => {
+            Edit::Untarget(syntax::parse_reference(&reference).map_err(diagnostics)?)
+        }
+        PatchOp::Question { text } => Edit::Question(text),
+    };
+    Ok(Op::Model(edit))
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Slot {
+    Name(String),
+    Target(String),
+    Attachment(AttachmentName),
+    Omission(String),
+    Question,
+}
+
+impl Display for Slot {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Name(name) => f.write_str(name),
+            Self::Target(reference) => write!(f, "target {reference}"),
+            Self::Attachment(name) => write!(f, "attachment {name}"),
+            Self::Omission(text) => write!(f, "omission {text:?}"),
+            Self::Question => f.write_str("question"),
+        }
+    }
+}
+
+fn intent(edit: &Edit) -> impl Iterator<Item = Slot> {
+    let (a, b) = match edit {
+        Edit::Put(node) => (Slot::Name(node.value.name.value.clone()), None),
+        Edit::Plate(plate) => (Slot::Name(plate.value.name.value.clone()), None),
+        Edit::Drop(node) | Edit::DropPlate(node) => (Slot::Name(node.clone()), None),
+        Edit::Rename { from, to } => (Slot::Name(from.clone()), Some(Slot::Name(to.clone()))),
+        Edit::Target(reference) | Edit::Untarget(reference) => {
+            (Slot::Target(reference.to_string()), None)
+        }
+        Edit::Omit(text) | Edit::Unomit(text) => (Slot::Omission(text.clone()), None),
+        Edit::Question(_) => (Slot::Question, None),
+    };
+    std::iter::once(a).chain(b)
+}
+
+fn footprint(model: &Model) -> BTreeMap<Slot, &Item> {
+    model
+        .items
+        .iter()
+        .map(|item| {
+            let slot = match &item.value {
+                Item::Node(node) => Slot::Name(node.name.value.clone()),
+                Item::Plate(plate) => Slot::Name(plate.name.value.clone()),
+                Item::Unit(unit) => Slot::Name(unit.value.clone()),
+                Item::Target(reference) => Slot::Target(reference.to_string()),
+                Item::Omit(text) => Slot::Omission(text.value.clone()),
+                Item::Question(_) => Slot::Question,
+            };
+            (slot, &item.value)
+        })
+        .collect()
+}
+
+fn altered(base: &Model, head: &Model) -> BTreeSet<Slot> {
+    changed(&footprint(base), &footprint(head))
+        .cloned()
+        .collect()
+}
+
+fn changed<'a, K: Ord, V: PartialEq>(
+    base: &'a BTreeMap<K, V>,
+    head: &'a BTreeMap<K, V>,
+) -> impl Iterator<Item = &'a K> {
+    base.keys()
+        .chain(head.keys())
+        .filter(|key| base.get(*key) != head.get(*key))
+}
+
+fn refuse_overlap(concurrent: &BTreeSet<Slot>, edits: &BTreeSet<Slot>) -> Result<()> {
+    let conflict = concurrent
+        .intersection(edits)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    if conflict.is_empty() {
+        Ok(())
+    } else {
+        Err(Fault::Conflict(format!(
+            "also changed since the base: {}",
+            conflict.join(", ")
+        )))
+    }
 }
 
 pub(super) fn view(revision: &Revision, view: ReadView, nodes: Option<&[String]>) -> Result<Value> {
-    match view {
-        ReadView::Source if nodes.is_none() => {
-            Ok(json!({"source": revision.model, "attachments": revision.attachments}))
+    if matches!(view, ReadView::Source) {
+        if nodes.is_some() {
+            return Err(Fault::Input(
+                "nodes selection requires outline or nodes view".into(),
+            ));
         }
-        ReadView::Source => Err(Fault::Input(
-            "nodes selection requires outline or nodes view".into(),
-        )),
-        ReadView::Outline | ReadView::Nodes => Err(Fault::CheckerUnavailable),
+        return Ok(json!({"source": revision.model, "attachments": revision.attachments}));
     }
+    let model = model::model(revision)?;
+    let selected = select_nodes(&model, nodes)?;
+    if matches!(view, ReadView::Nodes) {
+        let statements = selected
+            .iter()
+            .map(|node| json!({"node": node.name.value, "statement": node.to_string()}))
+            .collect::<Vec<_>>();
+        return Ok(json!({"nodes": statements}));
+    }
+
+    let mut question = None;
+    let mut units = Vec::new();
+    let mut plates = Vec::new();
+    let mut targets = Vec::new();
+    let mut omissions = Vec::new();
+    for item in &model.items {
+        match &item.value {
+            Item::Question(text) => question = Some(&text.value),
+            Item::Unit(unit) => units.push(&unit.value),
+            Item::Plate(plate) => plates.push(plate.to_string()),
+            Item::Target(reference) => targets.push(reference.to_string()),
+            Item::Omit(text) => omissions.push(&text.value),
+            Item::Node(_) => {}
+        }
+    }
+    let nodes = selected
+        .iter()
+        .map(|node| {
+            let kind = match node.definition {
+                Definition::Constant(_) => "constant",
+                Definition::Computed { .. } => "computed",
+                Definition::Random { .. } => "random",
+                Definition::Observed { .. } => "observed",
+            };
+            let plates = node
+                .plates
+                .iter()
+                .map(|plate| &plate.value)
+                .collect::<Vec<_>>();
+            json!({
+                "node": node.name.value, "kind": kind, "plates": plates,
+                "gloss": node.annotations.gloss.as_ref().map(|gloss| &gloss.value),
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "question": question, "units": units, "plates": plates,
+        "nodes": nodes, "targets": targets, "omissions": omissions,
+    }))
 }
 
-pub(super) fn check_gambit(_: &Sandtable, _: &Revision, _: &[String]) -> Result<Vec<String>> {
-    Err(Fault::CheckerUnavailable)
+pub(super) fn validate_nodes(revision: &Revision, selected: &[String]) -> Result<()> {
+    select_nodes(&model::model(revision)?, Some(selected))?;
+    Ok(())
 }
+
+fn select_nodes<'m>(model: &'m Model, selected: Option<&[String]>) -> Result<Vec<&'m Node>> {
+    let nodes = model.items.iter().filter_map(|item| match &item.value {
+        Item::Node(node) => Some(node.as_ref()),
+        _ => None,
+    });
+    let Some(selected) = selected else {
+        return Ok(nodes.collect());
+    };
+    let mut remaining: BTreeSet<_> = selected.iter().collect();
+    let selected = nodes
+        .filter(|node| remaining.remove(&node.name.value))
+        .collect();
+    if !remaining.is_empty() {
+        let missing = remaining
+            .into_iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Fault::Missing(format!("no such nodes: {missing}")));
+    }
+    Ok(selected)
+}
+
+#[cfg(test)]
+mod tests;

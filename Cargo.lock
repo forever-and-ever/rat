@@ -985,6 +985,7 @@ dependencies = [
  "egui",
  "eternalist-apps",
  "eternalist-rat-contract",
+ "eternalist-rat-engine",
  "getrandom 0.4.4",
  "libmcp",
  "rmcp",

@@ -1,5 +1,9 @@
 //! Sandtables, immutable Revisions, content-addressed attachments and Marks.
 
+use rat_engine::check::TextCap;
+use rat_engine::check::text_violations;
+use rat_engine::syntax::Span;
+
 use std::{
     collections::BTreeMap,
     fmt::{self, Display, Formatter, Write as _},
@@ -116,24 +120,25 @@ impl<const CAP: usize> Explanation<CAP> {
     /// # Errors
     /// Refuses whitespace-only text and either bound being exceeded.
     pub fn admit(text: String, label: &str) -> Result<Self> {
-        let mut faults = Vec::new();
-        let words = text.split_whitespace().count();
-        let characters = text.chars().count();
-        if words == 0 {
-            faults.push(format!("{label} is required"));
-        } else if words > CAP {
-            faults.push(format!("{label}: {words} words; maximum {CAP}"));
-        }
-        if characters > 10 * CAP {
-            faults.push(format!(
-                "{label}: {characters} characters; maximum {}",
-                10 * CAP
-            ));
-        }
-        if faults.is_empty() {
+        let errors = text_violations(
+            TextCap {
+                words: CAP,
+                required: true,
+            },
+            &text,
+            label,
+            Span::default(),
+        );
+        if errors.is_empty() {
             Ok(Self(text))
         } else {
-            Err(Fault::Input(faults.join("\n")))
+            Err(Fault::Input(
+                errors
+                    .into_iter()
+                    .map(|error| error.message)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ))
         }
     }
 }
@@ -433,7 +438,14 @@ impl Sandtable {
         }
         let path = self.revision_path(number);
         if !disk::link(&staged, &path)? {
-            return Ok(Commit::Moved(self.head()?));
+            let latest = self.head()?;
+            if latest == head {
+                return Err(Fault::Corrupt {
+                    path,
+                    detail: "Revision destination exists but did not advance the head".into(),
+                });
+            }
+            return Ok(Commit::Moved(latest));
         }
         // Once the link exists, an I/O failure can only report uncertain durability.
         for dir in path.ancestors().skip(1).take(4) {

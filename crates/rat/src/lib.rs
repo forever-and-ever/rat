@@ -3,12 +3,13 @@
 pub mod cache;
 pub mod configuration;
 pub mod data;
+pub mod inference;
 pub mod layout;
 pub mod mailbox;
+pub mod model;
 pub mod state;
 
 mod disk;
-pub mod inference;
 mod mcp;
 
 pub use disk::{Fault, Result};

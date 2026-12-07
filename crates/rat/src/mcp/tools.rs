@@ -12,6 +12,7 @@ use crate::{
     data::{Author, Commit, FlareNote, GambitDescription, MarkText, RevisionReason},
     inference::{Inference, InferenceInput},
     mailbox::Proposal,
+    model as language,
     state::Gambit,
 };
 
@@ -44,7 +45,7 @@ impl Execute for Create {
     fn execute<I: Inference>(worker: &Worker<I>, args: Self) -> Result<Projection> {
         let sandtable = worker.data.sandtable(&args.name);
         let (draft, reason) = paired(
-            model::draft(&args.source),
+            language::draft(&args.source),
             RevisionReason::admit(args.reason, "Revision reason"),
         )?;
         if let Commit::Published(revision) = sandtable.commit(None, Author::Agent, reason, draft)? {
@@ -145,35 +146,30 @@ impl Execute for Patch {
     fn execute<I: Inference>(worker: &Worker<I>, args: Self) -> Result<Projection> {
         let sandtable = worker.data.sandtable(&args.sandtable);
         let base = sandtable.revision(args.base)?;
-        let reason = RevisionReason::admit(args.reason, "Revision reason");
+        let mut head = sandtable.revision(sandtable.require_head()?)?;
+        let prepared = model::PatchEdits::read(args.ops).and_then(|ops| {
+            ops.stage(&sandtable, &base, &head)
+                .map(|draft| (ops, draft))
+        });
+        let ((ops, mut draft), reason) = paired(
+            prepared,
+            RevisionReason::admit(args.reason, "Revision reason"),
+        )?;
         loop {
-            let head = sandtable.revision(sandtable.require_head()?)?;
-            let draft = model::patch(&sandtable, &base, &head, &args.ops);
-            let (draft, reason) = paired(draft, reason.clone_for_retry())?;
-            match sandtable.commit(Some(head.number), Author::Agent, reason, draft)? {
+            match sandtable.commit(Some(head.number), Author::Agent, reason.clone(), draft)? {
                 Commit::Published(revision) => {
                     return worker.revision_receipt(&args.sandtable, &sandtable, &revision);
                 }
-                Commit::Moved(Some(_)) => {}
+                Commit::Moved(Some(number)) => {
+                    head = sandtable.revision(number)?;
+                    draft = ops.stage(&sandtable, &base, &head)?;
+                }
                 Commit::Moved(None) => {
                     return Err(Fault::Conflict(
                         "Sandtable disappeared while applying patch".into(),
                     ));
                 }
             }
-        }
-    }
-}
-
-trait RetryReason {
-    fn clone_for_retry(&self) -> Result<RevisionReason>;
-}
-
-impl RetryReason for Result<RevisionReason> {
-    fn clone_for_retry(&self) -> Result<RevisionReason> {
-        match self {
-            Ok(reason) => Ok(reason.clone()),
-            Err(error) => Err(Fault::Input(error.to_string())),
         }
     }
 }
@@ -265,14 +261,9 @@ impl Execute for GambitRead {
             .collect();
         let (page, next) = page(&gambits, args.offset, args.limit)?;
         let gambits = page.iter().map(|gambit| {
-            let status = if gambit.base == head.number {
-                json!({ "status": "current" })
-            } else {
-                match model::check_gambit(&table, &head, &gambit.ops) {
-                    Ok(_) => json!({ "status": "reapplies" }),
-                    Err(Fault::CheckerUnavailable) => json!({ "status": "checker_unavailable" }),
-                    Err(error) => json!({ "status": "stale", "detail": error.public_message() }),
-                }
+            let status = match language::check(&table, &head, &gambit.ops) {
+                Ok(_) => json!({ "status": if gambit.base == head.number { "current" } else { "reapplies" } }),
+                Err(error) => json!({ "status": "stale", "detail": error.public_message() }),
             };
             json!({
                 "name": gambit.name, "description": gambit.description, "author": gambit.author,
@@ -290,7 +281,7 @@ impl Execute for Propose {
         let sandtable = worker.data.sandtable(&args.sandtable);
         let revision = sandtable.revision(sandtable.require_head()?)?;
         let (ops, description) = paired(
-            model::check_gambit(&sandtable, &revision, &args.ops),
+            language::canonical_operations(&sandtable, &revision, &args.ops),
             GambitDescription::admit(args.description, "Gambit description"),
         )?;
         let proposal = Proposal {
@@ -332,9 +323,12 @@ impl Execute for EmptySight {
 
 impl Execute for Fire {
     fn execute<I: Inference>(worker: &Worker<I>, args: Self) -> Result<Projection> {
-        let note = FlareNote::admit(args.note, "Flare note")?;
         let sandtable = worker.data.sandtable(&args.sandtable);
-        sandtable.require_head()?;
+        let head = sandtable.revision(sandtable.require_head()?)?;
+        let ((), note) = paired(
+            model::validate_nodes(&head, &args.nodes),
+            FlareNote::admit(args.note, "Flare note"),
+        )?;
         let flare = worker
             .mailbox
             .fire(&worker.session, args.sandtable, args.nodes, note)?;
@@ -418,7 +412,6 @@ impl Fault {
             Self::Missing(_) => "not_found",
             Self::Conflict(_) => "conflict",
             Self::InferenceUnavailable => "inference_unavailable",
-            Self::CheckerUnavailable => "checker_unavailable",
             Self::CacheFull => "cache_full",
             Self::Busy => "busy",
             Self::Configuration(_) => "configuration",

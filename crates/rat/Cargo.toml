@@ -28,6 +28,7 @@ csv = "1.4"
 egui = { version = "=0.36.1", default-features = false }
 eternalist-apps = "0.16.0"
 eternalist-rat-contract.workspace = true
+eternalist-rat-engine.workspace = true
 getrandom = "0.4"
 libmcp = "2.3.1"
 rmcp = { version = "3.2", default-features = false, features = ["server", "transport-io"] }

@@ -28,8 +28,6 @@ pub enum Fault {
     Conflict(String),
     #[error("inference not yet available")]
     InferenceUnavailable,
-    #[error("model checking not yet available")]
-    CheckerUnavailable,
     #[error("no room for this Ensemble within the cache ceiling")]
     CacheFull,
     #[error("Rat is handling four requests; retry when a slot opens")]
