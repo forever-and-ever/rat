@@ -29,12 +29,13 @@ fn run() -> Result<bool> {
             }
             conformance::run(Path::new(repository), opts.first().map(String::as_str), timing)
         }
-        [mode, opts @ ..] if mode == "sbc" && opts.len() <= 2 => {
+        [mode, opts @ ..] if mode == "sbc" && opts.len() <= 3 => {
             let name = opts.first().map(String::as_str).filter(|&value| value != "all");
             let trials = opts.get(1).map_or(Ok(128), |arg| arg.parse())?;
-            sbc::run(name, trials)
+            let seed = opts.get(2).map(|arg| arg.parse()).transpose()?;
+            sbc::run(name, trials, seed)
         }
-        _ => Err("usage: rat-proving conformance|timing POSTERIORDB [CASE]\n       rat-proving sbc [CASE|all] [REPLICATES]".into()),
+        _ => Err("usage: rat-proving conformance|timing POSTERIORDB [CASE]\n       rat-proving sbc [CASE|all] [REPLICATES] [SEED]".into()),
     }
 }
 

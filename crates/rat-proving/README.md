@@ -1,12 +1,12 @@
 # Rat proving ground
 
 Build with the configured Cargo wrapper: cargo build --release -p rat-proving.
-The private binary has three subcommands:
+The private binary has three subcommands. See [the measured results](REPORT.md).
 
 | Command | Evidence |
 |---|---|
 | rat-proving conformance POSTERIORDB [CASE] | Every reference parameter's mean, standard deviation, and 5th, 50th, and 95th percentiles within four combined MCSE. |
-| rat-proving sbc [CASE\|all] [REPLICATES] | Randomized ranks against simultaneous ECDF bands for six independent generators. |
+| rat-proving sbc [CASE\|all] [REPLICATES] [SEED] | Randomized ranks against simultaneous ECDF bands for six independent generators. |
 | rat-proving timing POSTERIORDB [CASE\|hamden] | Conformance plus scalar gradient throughput and end-to-end seconds per worst bulk effective draw; Hamden forward wall time. |
 
 POSTERIORDB is the unpacked repository at the revision in

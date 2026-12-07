@@ -1,4 +1,7 @@
-use std::fmt::{self, Display, Formatter};
+use std::{
+    borrow::Cow,
+    fmt::{self, Display, Formatter},
+};
 
 use rand::{
     Rng, RngExt, SeedableRng,
@@ -65,17 +68,26 @@ struct Simulated {
     names: [&'static str; QUANTITIES - 1],
     truths: [f64; QUANTITIES],
     route: Route,
+    likelihood: Likelihood,
+    sparse_pit: Option<f64>,
 }
 
-pub(super) fn run(selection: Option<&str>, trials: usize) -> Result<bool> {
+enum Likelihood {
+    Reported,
+    Mixture([f64; 4]),
+    CountSignal(f64),
+}
+
+pub(super) fn run(selection: Option<&str>, trials: usize, seed: Option<u64>) -> Result<bool> {
     if !(32..=4096).contains(&trials) {
         return Err("SBC requires 32 to 4096 replications".into());
     }
     let mut passed = true;
     let mut matched = 0;
     let bands = Bands::new(trials);
+    let seed = seed.unwrap_or(SEED);
     println!(
-        "sbc-config\t{trials}\t{POSTERIOR}\t{NULL_REPLICATES}\t{SEED:016x}\t{:.9}",
+        "sbc-config\t{trials}\t{POSTERIOR}\t{NULL_REPLICATES}\t{seed:016x}\t{:.9}",
         bands.gamma
     );
     for (index, scenario) in Scenario::ALL.into_iter().enumerate() {
@@ -83,7 +95,7 @@ pub(super) fn run(selection: Option<&str>, trials: usize) -> Result<bool> {
             continue;
         }
         matched += 1;
-        let result = calibrate(scenario, trials, &bands, SEED.wrapping_add(index as u64));
+        let result = calibrate(scenario, trials, &bands, seed.wrapping_add(index as u64));
         match result {
             Ok(verdict) => passed &= verdict,
             Err(error) => {
@@ -104,12 +116,16 @@ pub(super) fn run(selection: Option<&str>, trials: usize) -> Result<bool> {
 fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Result<bool> {
     let mut rng = StdRng::seed_from_u64(seed);
     let mut hist = [[0; POSTERIOR + 1]; QUANTITIES];
+    let mut analytic = [0; POSTERIOR + 1];
     let mut suspect = 0;
     let mut extended = 0;
     let mut names = [""; QUANTITIES];
     for trial in 0..trials {
         let sim = simulate(scenario, &mut rng);
         names = [sim.names[0], sim.names[1], "joint log likelihood"];
+        if let Some(pit) = sim.sparse_pit {
+            analytic[index(pit * real(POSTERIOR + 1)).min(POSTERIOR)] += 1;
+        }
         let graph = graph(&sim.source, &Attachments::new())
             .map_err(|e| format!("replication {trial}: {e}"))?;
         let draws =
@@ -136,6 +152,13 @@ fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Res
         println!(
             "rank\t{scenario}\t{name}\t{:.5}\t{}\t{histogram:?}",
             test.p, test.crossings
+        );
+    }
+    if analytic.iter().any(|&frequency| frequency != 0) {
+        let control = bands.test(&analytic);
+        println!(
+            "control\t{scenario}\texact missing-value PIT\t{:.5}\t{}\t{analytic:?}",
+            control.p, control.crossings
         );
     }
     let verdict = if failed { "FAIL" } else { "PASS" };
@@ -170,10 +193,9 @@ fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Ba
                     return Err("SBC did not select SMC".into());
                 }
                 let sample = rng.random_range(0..ensemble.draws);
-                for (target, source) in
-                    columns
-                        .iter_mut()
-                        .zip(quantities(graph, &ensemble, simulated.names)?)
+                for (target, source) in columns
+                    .iter_mut()
+                    .zip(quantities(graph, &ensemble, simulated)?)
                 {
                     target[i] = source[sample];
                 }
@@ -192,7 +214,7 @@ fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Ba
                 if ensemble.route != Route::Nuts || ensemble.chain_ends.len() != CHAINS {
                     return Err("SBC did not select continuous NUTS".into());
                 }
-                let quantities = quantities(graph, &ensemble, simulated.names)?;
+                let quantities = quantities(graph, &ensemble, simulated)?;
                 let diagnostics = quantities
                     .iter()
                     .map(|draws| diagnose(draws, &ensemble.chain_ends))
@@ -242,15 +264,58 @@ fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Ba
 fn quantities<'a>(
     graph: &Graph,
     ensemble: &'a Ensemble,
-    names: [&str; QUANTITIES - 1],
-) -> Result<[&'a [f64]; QUANTITIES]> {
+    sim: &Simulated,
+) -> Result<[Cow<'a, [f64]>; QUANTITIES]> {
+    let reported = ensemble
+        .log_likelihood
+        .as_deref()
+        .ok_or("missing likelihood column")?;
+    // On discrete states, evaluating one side with a different arithmetic
+    // order can split exact ties and put entire atoms at the end ranks.
+    let likelihood = match &sim.likelihood {
+        Likelihood::Reported => Cow::Borrowed(reported),
+        Likelihood::Mixture(observed) => {
+            let states = ["left[1]", "left[2]", "left[3]", "left[4]"]
+                .map(|name| column(graph, ensemble, name));
+            let [a, b, c, d] = states;
+            let states = [a?, b?, c?, d?];
+            Cow::Owned(
+                (0..ensemble.draws)
+                    .map(|i| {
+                        mixture_likelihood(
+                            *observed,
+                            states.map(|col| if col[i] == 0.0 { 1.0 } else { -1.0 }),
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        Likelihood::CountSignal(observed) => {
+            let states = column(graph, ensemble, "events")?;
+            Cow::Owned(
+                states
+                    .iter()
+                    .map(|&state| normal_log(*observed, state, 1.0))
+                    .collect(),
+            )
+        }
+    };
+    if reported
+        .iter()
+        .zip(likelihood.iter())
+        .any(|(&actual, &expected)| {
+            !(actual - expected)
+                .abs()
+                .partial_cmp(&(1e-11 * (1.0 + expected.abs())))
+                .is_some_and(std::cmp::Ordering::is_le)
+        })
+    {
+        return Err("reported likelihood differs from the independent discrete likelihood".into());
+    }
     Ok([
-        column(graph, ensemble, names[0])?,
-        column(graph, ensemble, names[1])?,
-        ensemble
-            .log_likelihood
-            .as_deref()
-            .ok_or("missing likelihood column")?,
+        Cow::Borrowed(column(graph, ensemble, sim.names[0])?),
+        Cow::Borrowed(column(graph, ensemble, sim.names[1])?),
+        likelihood,
     ])
 }
 
@@ -370,6 +435,14 @@ fn normal_log(data: f64, mean: f64, scale: f64) -> f64 {
     -0.5 * ((data - mean) / scale).powi(2) - scale.ln() - 0.918_938_533_204_672_8
 }
 
+fn mixture_likelihood(observed: [f64; 4], centres: [f64; 4]) -> f64 {
+    observed
+        .into_iter()
+        .zip(centres)
+        .map(|(y, centre)| normal_log(y, centre, 0.55))
+        .sum()
+}
+
 fn poisson(rate: f64, rng: &mut impl Rng) -> usize {
     let threshold = (-rate).exp();
     let mut product = uniform(rng);
@@ -387,6 +460,8 @@ fn simulate(scenario: Scenario, rng: &mut impl Rng) -> Simulated {
         names,
         truths,
         route: Route::Nuts,
+        likelihood: Likelihood::Reported,
+        sparse_pit: None,
     };
     match scenario {
         Scenario::Funnel => {
@@ -418,12 +493,9 @@ target scale
             let states: [bool; 4] = std::array::from_fn(|_| uniform(rng) < p);
             let centres = states.map(|left| if left { -1.0 } else { 1.0 });
             let [first, second, third, fourth] = centres.map(|m| m + 0.55 * normal(rng));
-            let likelihood: f64 = [first, second, third, fourth]
-                .into_iter()
-                .zip(centres)
-                .map(|(y, m)| normal_log(y, m, 0.55))
-                .sum();
-            continuous(
+            let observed = [first, second, third, fourth];
+            let likelihood = mixture_likelihood(observed, centres);
+            let mut simulated = continuous(
                 format!(
                     r#"
 question "Which component was more frequent?"
@@ -441,7 +513,9 @@ target p
                 ),
                 ["p", "left[1]"],
                 [p, f64::from(states[0]), likelihood],
-            )
+            );
+            simulated.likelihood = Likelihood::Mixture(observed);
+            simulated
         }
         Scenario::Recurrence => {
             let start = 0.5 * normal(rng);
@@ -495,6 +569,8 @@ target rate
                 names: ["rate", "events"],
                 truths: [rate, latent, normal_log(y, latent, 1.0)],
                 route: Route::Smc,
+                likelihood: Likelihood::CountSignal(y),
+                sparse_pit: None,
             }
         }
         Scenario::Sparse => {
@@ -502,7 +578,7 @@ target rate
             let missing = mean + normal(rng);
             let y = mean + normal(rng);
             let follow = missing + 0.6 * normal(rng);
-            continuous(
+            let mut simulated = continuous(
                 format!(
                     r#"
 question "What reading was missing?"
@@ -526,7 +602,15 @@ target reading[1]
                     missing,
                     normal_log(y, mean, 1.0) + normal_log(follow, missing, 0.6),
                 ],
-            )
+            );
+            // Conditional on y, the missing value has prior mean y/2 and
+            // variance 3/2. The follow-up adds independent variance 0.36.
+            let precision = 1.0_f64 / 1.5 + 1.0 / 0.36;
+            let posterior = (y / 3.0 + follow / 0.36) / precision;
+            simulated.sparse_pit = Some(rat_engine::numeric::special::normal_cdf(
+                (missing - posterior) * precision.sqrt(),
+            ));
+            simulated
         }
         Scenario::Quantiles => {
             let u = uniform(rng);
