@@ -243,15 +243,15 @@ dependencies = [
 
 [[package]]
 name = "brass_foundry"
-version = "0.16.3"
+version = "0.16.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa12777753450e0d3621e634c3e25771a4293b154645ba8165dfb3e069836605"
+checksum = "8d32621a0c10a593e3160342f15c7a534b3f18ffe593b17d1ef04b88e3239e68"
 
 [[package]]
 name = "brass_poolrooms"
-version = "0.16.3"
+version = "0.16.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0324e6ef0c87060df5f7cb4d3f38907d673e1f66444e92014464ac7995041088"
+checksum = "41e3e503327bc7692a4cfac3c90e7c929ef7239c10abd552b1986cfa937d4143"
 dependencies = [
  "anyhow",
  "brass_foundry",
