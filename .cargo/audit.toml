@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+  # paste is a procedural macro of gemm, which reaches the engine through
+  # nuts-rs and faer. It runs only at compile time and leaves no code in the
+  # binary. RUSTSEC-2024-0436 is maintenance status, not a vulnerability.
+  "RUSTSEC-2024-0436",
+]
