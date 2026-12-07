@@ -4,7 +4,7 @@
 //! Bool or a Level is a bar per outcome. The Gambit's beliefs stand beside
 //! the posterior's in a second phosphor.
 
-use brass_poolrooms::chrome::{Pen, Phosphor, Screen, Trace, Tube, TypeRole, Weight};
+use brass_poolrooms::chrome::{Pen, Phosphor, Screen, Sweep, Tube, TypeRole, Weight};
 use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use super::board::{Vertex, View};
@@ -431,7 +431,7 @@ fn fan(
                 .collect()
         };
         let [outer_low, inner_low, median, inner_high, outer_high] = [0, 1, 2, 3, 4].map(edge);
-        screen.trace(&Trace {
+        screen.sweep(&Sweep {
             phosphor: *phosphor,
             intensity: 1.0,
             line: &median,
