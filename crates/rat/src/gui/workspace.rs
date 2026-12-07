@@ -247,16 +247,20 @@ impl Workspace {
     pub fn acknowledge(&self, ids: Vec<ProposalId>) -> Result<()> {
         self.send(Request::Acknowledge(ids))
     }
-}
 
-impl Drop for Workspace {
-    fn drop(&mut self) {
+    pub fn finish(&mut self) {
         drop(self.sender.take());
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
             eprintln!("rat: workspace worker stopped unexpectedly");
         }
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 

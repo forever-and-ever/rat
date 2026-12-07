@@ -95,6 +95,7 @@ impl<T> Refresh<T> {
 }
 
 struct Rat {
+    ctx: Context,
     state: State,
     sight: Sight,
     scribe: SettledScribe<Sight>,
@@ -109,7 +110,7 @@ struct Rat {
     table: Option<Arc<Table>>,
     load: Refresh<Slug>,
     editing: bool,
-    flare_dismissed: Option<Flare>,
+    flare_dismissed: BTreeMap<Slug, Flare>,
     reader: Reader,
     asked: Option<reading::Key>,
     reading: Option<Reading>,
@@ -138,6 +139,7 @@ impl Rat {
         let scroll_restore = Some(sight.inspector.scroll);
         let activate_panel = Some(sight.inspector.panel);
         Ok(Self {
+            ctx: ctx.clone(),
             state,
             sight,
             scribe,
@@ -153,7 +155,7 @@ impl Rat {
             table: None,
             load: Refresh::Idle,
             editing: false,
-            flare_dismissed: None,
+            flare_dismissed: BTreeMap::new(),
             asked: None,
             reading: None,
             inference_retry: None,
@@ -195,7 +197,6 @@ impl Rat {
         self.load.request();
         self.mark_note.clear();
         self.tweak = None;
-        self.flare_dismissed = None;
         self.scribe.mark();
     }
 
@@ -245,14 +246,14 @@ impl Rat {
         {
             self.open_table(None);
         }
-        let baseline = self.latest_agent.take().max(seen);
+        let baseline = self.latest_agent.as_ref().max(seen.as_ref());
         if self.sight.follow
-            && change > baseline
+            && change.as_ref() > baseline
             && let Some((_, slug, _)) = &change
         {
             self.open_table(Some(slug.clone()));
         }
-        self.latest_agent = baseline.max(change);
+        self.latest_agent = change;
         self.initial = false;
         let mut changed = BTreeSet::new();
         for (id, proposal) in proposals {
@@ -267,6 +268,50 @@ impl Rat {
             self.save_book(&slug, ctx)?;
         }
         self.load.request();
+        Ok(())
+    }
+
+    fn apply_change(&mut self, slug: &Slug, change: Change, ctx: &Context) -> Result<()> {
+        match change {
+            Change::Marks => self.mark_note.clear(),
+            Change::Adopted(name) => {
+                let active = self.sight.sandtables.entry(slug.clone()).or_default();
+                if active.gambit.as_ref() == Some(&name) {
+                    active.gambit = None;
+                    self.scribe.mark();
+                }
+                if let Some(book) = self.books.get_mut(slug) {
+                    book.entries.remove(&name);
+                    self.save_book(slug, ctx)?;
+                }
+            }
+            Change::Trashed => {
+                if self.sight.open.as_ref() == Some(slug) {
+                    self.open_table(None);
+                }
+                self.slugs.retain(|known| known != slug);
+                if let Some(book) = self.books.get_mut(slug) {
+                    book.entries.clear();
+                    self.save_book(slug, ctx)?;
+                }
+                self.sight.sandtables.remove(slug);
+                self.scribe.mark();
+                self.scan.request();
+            }
+            Change::Tweaked(gambit) => {
+                let name = gambit.name.clone();
+                if let Some(book) = self.books.get_mut(slug) {
+                    book.entries.insert(name.clone(), gambit);
+                    self.save_book(slug, ctx)?;
+                }
+                self.sight
+                    .sandtables
+                    .entry(slug.clone())
+                    .or_default()
+                    .gambit = Some(name);
+                self.scribe.mark();
+            }
+        }
         Ok(())
     }
 
@@ -328,42 +373,7 @@ impl Rat {
                                 continue;
                             }
                         };
-                        match change {
-                            Change::Marks => self.mark_note.clear(),
-                            Change::Adopted(name) => {
-                                let active = self.sight.sandtables.entry(slug.clone()).or_default();
-                                if active.gambit.as_ref() == Some(&name) {
-                                    active.gambit = None;
-                                    self.scribe.mark();
-                                }
-                                if let Some(book) = self.books.get_mut(&slug) {
-                                    book.entries.remove(&name);
-                                    self.save_book(&slug, ctx)?;
-                                }
-                            }
-                            Change::Trashed => {
-                                if self.sight.open.as_ref() == Some(&slug) {
-                                    self.open_table(None);
-                                }
-                                self.slugs.retain(|known| *known != slug);
-                                if let Some(book) = self.books.get_mut(&slug) {
-                                    book.entries.clear();
-                                    self.save_book(&slug, ctx)?;
-                                }
-                                self.sight.sandtables.remove(&slug);
-                                self.scribe.mark();
-                                self.scan.request();
-                            }
-                            Change::Tweaked(gambit) => {
-                                let name = gambit.name.clone();
-                                if let Some(book) = self.books.get_mut(&slug) {
-                                    book.entries.insert(name.clone(), gambit);
-                                    self.save_book(&slug, ctx)?;
-                                }
-                                self.sight.sandtables.entry(slug).or_default().gambit = Some(name);
-                                self.scribe.mark();
-                            }
-                        }
+                        self.apply_change(&slug, change, ctx)?;
                     }
                     Arrival::Fault(fault) => return Err(fault),
                 }
@@ -494,16 +504,17 @@ impl Rat {
     fn live_flare(&self) -> Option<&Flare> {
         self.table.as_ref()?.flare.as_ref().filter(|flare| {
             flare.expires > OffsetDateTime::now_utc()
-                && Some(*flare) != self.flare_dismissed.as_ref()
+                && Some(*flare) != self.flare_dismissed.get(&flare.sandtable)
         })
     }
 
     fn select(&mut self, node: Option<String>) {
-        if self
+        if let Some(flare) = self
             .live_flare()
-            .is_some_and(|flare| node.as_ref().is_some_and(|node| flare.nodes.contains(node)))
+            .filter(|flare| node.as_ref().is_some_and(|node| flare.nodes.contains(node)))
         {
-            self.flare_dismissed = self.live_flare().cloned();
+            self.flare_dismissed
+                .insert(flare.sandtable.clone(), flare.clone());
         }
         let nodes: Vec<_> = node.into_iter().collect();
         if let Some(sight) = self.table_sight_mut()
@@ -620,6 +631,15 @@ impl Rat {
     }
 
     fn retire(&mut self) {
+        self.workspace.finish();
+        let ctx = self.ctx.clone();
+        while let Ok(arrival) = self.workspace.arrivals.try_recv() {
+            if let Arrival::Edit(slug, change) = arrival
+                && let Err(fault) = change.and_then(|change| self.apply_change(&slug, change, &ctx))
+            {
+                eprintln!("rat: {fault}");
+            }
+        }
         for book in self.books.values_mut() {
             if let Err(fault) = book.flush() {
                 eprintln!("rat: {fault}");
