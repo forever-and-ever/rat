@@ -1,17 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use brass_poolrooms::chrome::{self, TypeRole};
-use egui::{Align2, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
+use brass_poolrooms::chrome::{Pen, Phosphor, Screen, Tube, TypeRole, Weight};
+use egui::{Align2, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use eternalist_apps::witness::anchor;
 use rat_engine::{
     check::{Graph, NodeKind, PlateDomain, Type},
     syntax::{Basis, Item, Model, Node},
 };
 
+use super::scope;
 use crate::{
     inference::{Answer, AnswerValue, Belief},
     layout::{self, Cluster, Edge, Layout, Point},
     mailbox::Flare,
+    presentation::figure,
     state::SandtableSight,
 };
 
@@ -37,10 +39,71 @@ pub(super) enum Kind {
     Constant,
 }
 
+/// The most elements of a node's last plate the scope reads.
+const FAN_MOST: usize = 64;
+/// Approximate advances of the tube's lettering, in points per character,
+/// at the Label and Annotation roles.
+const LABEL_ADVANCE: f32 = 7.4;
+const ANNOTATION_ADVANCE: f32 = 6.3;
+/// The characters a node's figure is given room for.
+const FIGURE_ROOM: usize = 9;
+/// The characters of gloss written on one line beneath a node.
+const GLOSS_ROOM: usize = 26;
+const GLOSS_PITCH: f32 = 13.0;
+const OVAL_HEIGHT: f32 = 44.0;
+/// Below this zoom the tube writes no lettering on the diagram.
+const LEGIBLE_ZOOM: f32 = 0.7;
+
 impl Vertex {
     pub fn name(&self) -> &str {
         &self.source.name.value
     }
+
+    fn gloss(&self) -> Vec<String> {
+        self.source
+            .annotations
+            .gloss
+            .as_ref()
+            .map_or_else(Vec::new, |gloss| wrap(&gloss.value, GLOSS_ROOM))
+    }
+
+    /// The width of the node's oval, which holds its name and its figure.
+    #[expect(clippy::cast_precision_loss, reason = "a name is short")]
+    fn oval_width(&self) -> f32 {
+        let characters = self.name().chars().count().max(FIGURE_ROOM) as f32;
+        characters.mul_add(LABEL_ADVANCE * 1.3, 24.0).max(96.0)
+    }
+
+    /// The node's whole footprint: its oval with its gloss written beneath.
+    #[expect(clippy::cast_precision_loss, reason = "a gloss has a few short lines")]
+    fn footprint(&self) -> Vec2 {
+        let gloss = self.gloss();
+        let widest = gloss
+            .iter()
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(0) as f32;
+        vec2(
+            self.oval_width().max(widest * ANNOTATION_ADVANCE) + 8.0,
+            (gloss.len() as f32).mul_add(GLOSS_PITCH, OVAL_HEIGHT + 6.0),
+        )
+    }
+}
+
+/// `text` broken at spaces into lines of at most `room` characters; a word
+/// longer than `room` stands on a line of its own.
+fn wrap(text: &str, room: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= room => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines
 }
 
 impl Diagram {
@@ -88,9 +151,7 @@ impl Diagram {
                     .or_insert_with(|| format!("{} ∈ {bounds}", plate.name));
                 paths.entry(path.clone()).or_insert(parent);
                 parent = Some(path);
-                if let Some(first) = plate.index(0) {
-                    coordinate.push(first.to_string());
-                }
+                coordinate.push(plate);
             }
             membership.insert(node.name.as_str(), parent);
             for dependency in &node.dependencies {
@@ -116,13 +177,29 @@ impl Diagram {
                 NodeKind::Computed(_) => Kind::Computed,
                 NodeKind::Constant(_) => Kind::Constant,
             };
-            let query = if coordinate.is_empty() {
-                node.name.clone()
-            } else {
-                format!("{}[{}]", node.name, coordinate.join(", "))
+            let at = |last: Option<i64>| -> String {
+                let Some((final_plate, outer)) = coordinate.split_last() else {
+                    return node.name.clone();
+                };
+                let indices: Vec<String> = outer
+                    .iter()
+                    .filter_map(|plate| plate.index(0))
+                    .chain(last.or_else(|| final_plate.index(0)))
+                    .map(|index| index.to_string())
+                    .collect();
+                format!("{}[{}]", node.name, indices.join(", "))
             };
+            let query = at(None);
             let queries = match &node.value_type {
-                Type::Real | Type::Count => vec![query],
+                Type::Real | Type::Count => coordinate.last().map_or_else(
+                    || vec![query.clone()],
+                    |plate| {
+                        (0..plate.extent.min(FAN_MOST))
+                            .filter_map(|offset| plate.index(offset))
+                            .map(|index| at(Some(index)))
+                            .collect()
+                    },
+                ),
                 Type::Bool => vec![format!("P({query})")],
                 Type::Level(levels) => levels
                     .iter()
@@ -148,8 +225,8 @@ impl Diagram {
             .iter()
             .map(|node| layout::Node {
                 id: node.name(),
-                width: 200.0,
-                height: 74.0,
+                width: node.footprint().x,
+                height: node.footprint().y,
                 cluster: membership[node.name()].as_deref(),
             })
             .collect();
@@ -170,6 +247,39 @@ impl Diagram {
     pub fn node(&self, name: &str) -> Option<&Vertex> {
         self.nodes.iter().find(|node| node.name() == name)
     }
+
+    /// The centre of everything the diagram draws, in layout coordinates.
+    fn centre(&self) -> Point {
+        let rects = self
+            .nodes
+            .iter()
+            .filter_map(|node| self.layout.node(node.name()))
+            .chain(self.plates.keys().filter_map(|id| self.layout.cluster(id)));
+        let [low_x, low_y, high_x, high_y] = rects.fold(
+            [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |[low_x, low_y, high_x, high_y], rect| {
+                [
+                    low_x.min(rect.min.x),
+                    low_y.min(rect.min.y),
+                    high_x.max(rect.max.x),
+                    high_y.max(rect.max.y),
+                ]
+            },
+        );
+        if low_x.is_finite() {
+            Point {
+                x: f64::midpoint(low_x, high_x),
+                y: f64::midpoint(low_y, high_y),
+            }
+        } else {
+            Point { x: 0.0, y: 0.0 }
+        }
+    }
 }
 
 pub(super) struct View<'a> {
@@ -180,14 +290,25 @@ pub(super) struct View<'a> {
     pub marked: &'a BTreeSet<&'a str>,
     pub belief: Option<&'a Belief>,
     pub gambit: Option<&'a Belief>,
+    /// The beam's overdrive on fresh nodes, from `afterglow`.
+    pub glow: f32,
+    /// Changes exactly when the numbers drawn change; seeds the tube's grain.
+    pub picture: u64,
 }
 
 impl View<'_> {
-    fn summaries<'a>(belief: &'a Belief, node: &'a Vertex) -> impl Iterator<Item = &'a Answer> {
-        belief
-            .answers
+    /// The node's answers in the order of its queries.
+    pub(super) fn answers<'a>(belief: &'a Belief, node: &'a Vertex) -> Vec<&'a Answer> {
+        node.queries
             .iter()
-            .filter(|answer| node.queries.contains(&answer.query))
+            .filter_map(|query| belief.answers.iter().find(|answer| &answer.query == query))
+            .collect()
+    }
+
+    pub(super) fn selected(&self) -> Option<&Vertex> {
+        self.selection
+            .first()
+            .and_then(|name| self.diagram.node(name))
     }
 }
 
@@ -206,10 +327,15 @@ fn point(x: f64, y: f64) -> Vec2 {
 }
 
 impl Camera {
-    fn from_sight(arena: Rect, sight: &SandtableSight) -> Self {
+    /// The camera a Sight's pan and zoom set: with no pan, the diagram's
+    /// centre stands at the arena's centre.
+    fn from_sight(arena: Rect, sight: &SandtableSight, diagram: &Diagram) -> Self {
+        let zoom = point(sight.zoom.clamp(0.2, 4.0), 0.0).x;
+        let centre = diagram.centre();
         Self {
-            origin: arena.left_top() + vec2(28.0, 22.0) + point(sight.pan[0], sight.pan[1]),
-            zoom: point(sight.zoom.clamp(0.2, 4.0), 0.0).x,
+            origin: arena.center() - zoom * point(centre.x, centre.y)
+                + point(sight.pan[0], sight.pan[1]),
+            zoom,
         }
     }
 
@@ -231,7 +357,7 @@ pub(super) fn show(ui: &mut Ui, view: &View<'_>, sight: &mut SandtableSight) -> 
     let _question = ui.label(TypeRole::Title.text(&view.diagram.question));
     let room = ui.available_size_before_wrap();
     let (arena, response) = ui.allocate_exact_size(
-        vec2(room.x, (room.y - 125.0).max(0.0)),
+        vec2(room.x, (room.y - scope::HEIGHT - 8.0).max(0.0)),
         Sense::click_and_drag(),
     );
     if response.dragged() {
@@ -245,7 +371,7 @@ pub(super) fn show(ui: &mut Ui, view: &View<'_>, sight: &mut SandtableSight) -> 
         let (wheel, pinch) = ui.input(|input| (input.smooth_scroll_delta(), input.zoom_delta()));
         let scale = f64::from(pinch * (wheel.y * 0.0025).exp());
         if (scale - 1.0).abs() > f64::EPSILON {
-            let camera = Camera::from_sight(arena, sight);
+            let camera = Camera::from_sight(arena, sight, view.diagram);
             let zoom = (sight.zoom * scale).clamp(0.2, 4.0);
             let shift = pointer - camera.origin;
             let translation = 1.0 - zoom / sight.zoom;
@@ -256,7 +382,7 @@ pub(super) fn show(ui: &mut Ui, view: &View<'_>, sight: &mut SandtableSight) -> 
         sight.pan[0] += f64::from(wheel.x);
     }
 
-    let camera = Camera::from_sight(arena, sight);
+    let camera = Camera::from_sight(arena, sight, view.diagram);
     let selection = if response.clicked() {
         let hit = response.interact_pointer_pos().and_then(|pointer| {
             view.diagram.nodes.iter().rev().find(|node| {
@@ -279,215 +405,229 @@ pub(super) fn show(ui: &mut Ui, view: &View<'_>, sight: &mut SandtableSight) -> 
         }
     }
     paint(ui, arena, camera, view);
+    ui.add_space(8.0);
+    scope::show(ui, view);
     selection
 }
 
-fn paint(ui: &mut Ui, arena: Rect, camera: Camera, view: &View<'_>) {
-    let painter = ui.painter_at(arena);
-    let label = TypeRole::Label.proportional(ui.style());
-    let note = TypeRole::Label.proportional(ui.style());
-    let _area = painter.rect_filled(arena, 0, chrome::SURFACE);
-    let dim = Stroke::new(1.0, chrome::EDGE_STRONG);
+/// What a node's oval says beneath its name.
+fn caption(belief: &Belief, node: &Vertex) -> Option<String> {
+    let answers = View::answers(belief, node);
+    match &answers.last()?.value {
+        AnswerValue::Summary { p50, .. } => Some(figure(*p50)),
+        AnswerValue::Scalar { .. } => answers
+            .iter()
+            .filter_map(|answer| match answer.value {
+                AnswerValue::Scalar { value, .. } => Some((answer, value)),
+                _ => None,
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(answer, value)| {
+                let level = scope::level(&answer.query);
+                format!("{level} {:.0}%", 100.0 * value)
+            }),
+        AnswerValue::Quantiles { .. } | AnswerValue::NoEstimate { .. } => None,
+    }
+}
+
+/// How bright a node's beam runs for the evidence behind its numbers: data
+/// bright, a reference class less so, judgment dim. A random node without a
+/// warrant is as dim as judgment.
+fn evidence(node: &Vertex) -> f32 {
+    match node
+        .source
+        .annotations
+        .because
+        .as_ref()
+        .map(|warrant| warrant.basis)
+    {
+        Some(Basis::Data) => 1.0,
+        Some(Basis::Reference) => 0.78,
+        Some(Basis::Judgment) => 0.55,
+        None if matches!(node.kind, Kind::Random | Kind::Observed) => 0.55,
+        None => 0.85,
+    }
+}
+
+fn paint(ui: &Ui, arena: Rect, camera: Camera, view: &View<'_>) {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a pulse phase needs no precision"
+    )]
+    let time = ui.input(|input| input.time) as f32;
+    if view.flare.is_some() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(40));
+    }
+    let pulse = 1.35 + 0.65 * (time * 5.0).sin();
+    let legible = camera.zoom >= LEGIBLE_ZOOM;
+    Tube::new(view.picture).show(ui, arena, |screen| {
+        plates(screen, camera, view, legible);
+        edges(screen, camera, view, legible);
+        for node in &view.diagram.nodes {
+            let Some(rect) = view.diagram.layout.node(node.name()) else {
+                continue;
+            };
+            let rect = camera.frame(rect);
+            if !rect.intersects(arena) {
+                continue;
+            }
+            let flared = view
+                .flare
+                .is_some_and(|flare| flare.nodes.iter().any(|name| name == node.name()));
+            let selected = view.selection.iter().any(|name| name == node.name());
+            let mut intensity = evidence(node);
+            if view.fresh.contains(node.name()) {
+                intensity *= view.glow;
+            }
+            if flared {
+                intensity = intensity.max(1.0) * pulse;
+            }
+            let phosphor = if selected || flared {
+                Phosphor::Amber
+            } else {
+                Phosphor::Jade
+            };
+            let weight = if node.target {
+                Weight::Bright
+            } else {
+                Weight::Plain
+            };
+            let pen = Pen::new(phosphor, weight).intensity(intensity);
+            let oval = Rect::from_center_size(
+                pos2(
+                    rect.center().x,
+                    rect.top() + camera.zoom * OVAL_HEIGHT / 2.0,
+                ),
+                camera.zoom * vec2(node.oval_width(), OVAL_HEIGHT),
+            );
+            figure_node(screen, node, oval, pen, camera.zoom);
+            if view.marked.contains(node.name()) {
+                screen.bead(
+                    oval.center() + vec2(0.36 * oval.width(), -0.36 * oval.height()),
+                    Phosphor::Rose,
+                );
+            }
+            if legible {
+                letter_node(screen, view, node, oval, phosphor, intensity);
+            }
+        }
+        if let Some(flare) = view.flare {
+            screen.write(
+                arena.left_bottom() + vec2(10.0, -8.0),
+                Align2::LEFT_BOTTOM,
+                flare.note.as_str(),
+                TypeRole::Label,
+                Pen::new(Phosphor::Amber, Weight::Plain),
+            );
+        }
+    });
+}
+
+fn plates(screen: &mut Screen<'_>, camera: Camera, view: &View<'_>, legible: bool) {
+    let rim = Pen::new(Phosphor::Legend, Weight::Faint).intensity(1.3);
     for (id, title) in &view.diagram.plates {
         if let Some(rect) = view.diagram.layout.cluster(id) {
             let rect = camera.frame(rect);
-            painter.rect_stroke(rect, 3, dim, StrokeKind::Inside);
-            painter.text(
-                rect.min + vec2(5.0, 3.0),
-                Align2::LEFT_TOP,
-                title,
-                note.clone(),
-                chrome::TEXT,
-            );
+            screen.rounded(rect, 10.0 * camera.zoom, rim);
+            if legible {
+                screen.write(
+                    rect.left_top() + vec2(9.0, 6.0),
+                    Align2::LEFT_TOP,
+                    title,
+                    TypeRole::Annotation,
+                    Pen::new(Phosphor::Legend, Weight::Plain),
+                );
+            }
         }
     }
+}
+
+fn edges(screen: &mut Screen<'_>, camera: Camera, view: &View<'_>, legible: bool) {
+    let wire = Pen::new(Phosphor::Jade, Weight::Faint).intensity(1.1);
+    let head = Pen::new(Phosphor::Jade, Weight::Plain).intensity(0.8);
     for edge in view.diagram.layout.edges() {
-        for segment in edge.points.windows(2) {
-            painter.line_segment(
-                [camera.project(segment[0]), camera.project(segment[1])],
-                dim,
-            );
+        let points: Vec<Pos2> = edge
+            .points
+            .iter()
+            .map(|point| camera.project(*point))
+            .collect();
+        screen.line(&points, wire);
+        if let [.., from, to] = points.as_slice() {
+            screen.arrowhead(*to, *to - *from, 7.0 * camera.zoom.max(0.6), head);
         }
-        if let [.., from, to] = edge.points.as_slice() {
-            let end = camera.project(*to);
-            let direction = (end - camera.project(*from)).normalized();
-            painter.line_segment([end, end - 8.0 * direction + 4.0 * direction.rot90()], dim);
-            painter.line_segment([end, end - 8.0 * direction - 4.0 * direction.rot90()], dim);
-            if edge.from == edge.to {
-                painter.text(
-                    camera.project(*from),
-                    Align2::RIGHT_BOTTOM,
-                    "t−1",
-                    note.clone(),
-                    chrome::TEXT,
-                );
-            }
-        }
-    }
-    let pulse = view.flare.map_or(0.0, |_| {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(70));
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "pulse opacity is bounded to 0…1"
-        )]
-        let opacity = (0.65 + 0.35 * (ui.input(|input| input.time) * 8.0).sin()) as f32;
-        opacity
-    });
-    for node in &view.diagram.nodes {
-        let Some(rect) = view
-            .diagram
-            .layout
-            .node(node.name())
-            .map(|rect| camera.frame(rect))
-        else {
-            continue;
-        };
-        if !rect.intersects(arena) {
-            continue;
-        }
-        let annotations = &node.source.annotations;
-        let base = match annotations.because.as_ref().map(|warrant| warrant.basis) {
-            Some(Basis::Data) => chrome::TEXT,
-            Some(Basis::Reference) => chrome::TEXT.gamma_multiply(0.8),
-            _ => chrome::TEXT.gamma_multiply(0.60),
-        };
-        let selected = view.selection.iter().any(|name| name == node.name());
-        let color = if view
-            .flare
-            .is_some_and(|flare| flare.nodes.iter().any(|name| name == node.name()))
+        if edge.from == edge.to
+            && legible
+            && let Some(first) = points.first()
         {
-            chrome::HOT.gamma_multiply(pulse)
-        } else if selected || view.fresh.contains(node.name()) {
-            chrome::HOT
-        } else {
-            base
-        };
-        let stroke = Stroke::new(if node.target || selected { 2.0 } else { 1.0 }, color);
-        let fill = if matches!(node.kind, Kind::Observed) {
-            chrome::PAGE
-        } else {
-            chrome::SURFACE
-        };
-        if matches!(node.kind, Kind::Constant) {
-            painter.rect(rect, 0, fill, stroke, StrokeKind::Inside);
-        } else {
-            painter.add(egui::epaint::EllipseShape {
-                center: rect.center(),
-                angle: 0.0,
-                radius: rect.size() * 0.5,
-                fill,
-                stroke,
-            });
-            if matches!(node.kind, Kind::Computed) {
-                painter.add(egui::epaint::EllipseShape {
-                    center: rect.center(),
-                    angle: 0.0,
-                    radius: rect.shrink(4.0).size() * 0.5,
-                    fill: egui::Color32::TRANSPARENT,
-                    stroke,
-                });
-            }
-        }
-        if rect.width() > 60.0 {
-            let mark = if view.marked.contains(node.name()) {
-                " •"
-            } else {
-                ""
-            };
-            let text = format!("{}{mark}", node.name());
-            let region = painter.with_clip_rect(arena.intersect(rect.shrink(4.0)));
-            region.text(
-                rect.center(),
-                Align2::CENTER_BOTTOM,
-                text,
-                label.clone(),
-                color,
+            screen.write(
+                *first + vec2(-4.0, -2.0),
+                Align2::RIGHT_BOTTOM,
+                "t−1",
+                TypeRole::Annotation,
+                Pen::new(Phosphor::Legend, Weight::Plain),
             );
-            if let Some(gloss) = &annotations.gloss {
-                region.text(
-                    rect.center(),
-                    Align2::CENTER_TOP,
-                    &gloss.value,
-                    note.clone(),
-                    color,
-                );
-            }
-            if let Some(belief) = view.belief
-                && let Some(answer) = View::summaries(belief, node).next()
-                && let Some(value) = match answer.value {
-                    AnswerValue::Summary { p50, .. } => Some(format!("Median {p50:.3}")),
-                    AnswerValue::Scalar { value, .. } => Some(format!("{:.1}%", 100.0 * value)),
-                    _ => None,
-                }
-            {
-                region.text(
-                    rect.center() + vec2(0.0, 15.0),
-                    Align2::CENTER_TOP,
-                    value,
-                    note.clone(),
-                    color,
-                );
-            }
         }
     }
-    if let Some(flare) = view.flare {
-        painter.text(
-            arena.left_bottom() + vec2(6.0, -6.0),
-            Align2::LEFT_BOTTOM,
-            flare.note.as_str(),
-            label,
-            chrome::HOT,
+}
+
+/// A node's figure by its kind: an oval for a random node, a flooded oval for
+/// an observed one, a double oval for a computed one, a box for a constant.
+fn figure_node(screen: &mut Screen<'_>, node: &Vertex, oval: Rect, pen: Pen, zoom: f32) {
+    let radii = oval.size() / 2.0;
+    match node.kind {
+        Kind::Random => screen.ellipse(oval.center(), radii, pen),
+        Kind::Observed => {
+            screen.flood(
+                scope::ellipse(oval.center(), radii),
+                pen.phosphor,
+                0.16 * pen.intensity,
+            );
+            screen.ellipse(oval.center(), radii, pen);
+        }
+        Kind::Computed => {
+            screen.ellipse(oval.center(), radii, pen);
+            screen.ellipse(oval.center(), radii - Vec2::splat(4.0 * zoom), pen);
+        }
+        Kind::Constant => screen.rounded(oval.shrink2(vec2(0.0, 4.0 * zoom)), 4.0 * zoom, pen),
+    }
+}
+
+fn letter_node(
+    screen: &mut Screen<'_>,
+    view: &View<'_>,
+    node: &Vertex,
+    oval: Rect,
+    phosphor: Phosphor,
+    intensity: f32,
+) {
+    let name = Pen::new(phosphor, Weight::Plain).intensity(intensity.max(0.7));
+    let figure = view.belief.and_then(|belief| caption(belief, node));
+    let (name_at, align) = if figure.is_some() {
+        (oval.center() + vec2(0.0, 1.0), Align2::CENTER_BOTTOM)
+    } else {
+        (oval.center(), Align2::CENTER_CENTER)
+    };
+    screen.write(name_at, align, node.name(), TypeRole::Label, name);
+    if let Some(figure) = figure {
+        screen.write(
+            oval.center() + vec2(0.0, 2.0),
+            Align2::CENTER_TOP,
+            figure,
+            TypeRole::Annotation,
+            Pen::new(Phosphor::Pale, Weight::Plain).intensity(0.85 * intensity.max(0.7)),
         );
     }
-    for (label, belief) in [("Posterior", view.belief), ("Gambit", view.gambit)] {
-        if let Some(belief) = belief {
-            let route = format!("{:?}", belief.route);
-            let diagnostics = if belief.suspect.is_empty() {
-                format!("{label} · {route}")
-            } else {
-                format!("{label} · {route} · Suspect: {}", belief.suspect.join("; "))
-            };
-            let _route = ui.label(chrome::muted(diagnostics));
-            if let Some(node) = view
-                .selection
-                .first()
-                .and_then(|name| view.diagram.node(name))
-            {
-                for answer in View::summaries(belief, node) {
-                    let text = match &answer.value {
-                        AnswerValue::Summary {
-                            mean,
-                            sd,
-                            p5,
-                            p25,
-                            p50,
-                            p75,
-                            p95,
-                        } => {
-                            format!(
-                                "Mean {mean:.4} · SD {sd:.4} · p5 {p5:.4} · p25 {p25:.4} · p50 {p50:.4} · p75 {p75:.4} · p95 {p95:.4}"
-                            )
-                        }
-                        AnswerValue::Scalar { value, .. } => {
-                            format!("{} = {:.1}%", answer.query, 100.0 * value)
-                        }
-                        AnswerValue::Quantiles { quantiles } => quantiles
-                            .iter()
-                            .map(|quantile| {
-                                format!("p{} {:.4}", 100.0 * quantile.probability, quantile.value)
-                            })
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                        AnswerValue::NoEstimate { reason } => format!("{}: {reason}", answer.query),
-                    };
-                    let text = answer
-                        .unit
-                        .as_ref()
-                        .map_or_else(|| text.clone(), |unit| format!("{text} {unit}"));
-                    let _statistics = ui.label(TypeRole::Body.text(text));
-                }
-            }
-        }
+    let gloss = Pen::new(Phosphor::Legend, Weight::Plain).intensity(intensity.max(0.6));
+    for (row, line) in node.gloss().into_iter().enumerate() {
+        #[expect(clippy::cast_precision_loss, reason = "a gloss has a few lines")]
+        let down = (row as f32).mul_add(GLOSS_PITCH, 4.0);
+        screen.write(
+            pos2(oval.center().x, oval.bottom() + down),
+            Align2::CENTER_TOP,
+            line,
+            TypeRole::Annotation,
+            gloss,
+        );
     }
 }
