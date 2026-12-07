@@ -17,12 +17,17 @@
 //! The conditioned set contains observed nodes and all their random
 //! ancestors; the free set contains the other random nodes.
 
+use std::borrow::Cow;
+
 mod constant;
 mod data;
 mod dimension;
 mod explanation;
 mod expression;
 mod family;
+mod query;
+
+pub use query::{Query, Statistic, check_query, check_read_expression};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -252,7 +257,7 @@ struct Scope<'a> {
 struct Checker<'a> {
     names: BTreeMap<&'a str, Name>,
     shells: Vec<Shell<'a>>,
-    nodes: Vec<Option<Node>>,
+    nodes: Vec<Option<Cow<'a, Node>>>,
     plates: Vec<Plate>,
     units: Vec<String>,
     levels: Vec<String>,
@@ -281,7 +286,7 @@ pub fn check(model: &Model, attachments: &Attachments) -> Result<Graph, Diagnost
     checker.shape();
     let order = checker.order();
     for &id in &order {
-        checker.nodes[id.0] = checker.node(id);
+        checker.nodes[id.0] = checker.node(id).map(Cow::Owned);
     }
     let targets = checker.targets(model);
     if !checker.errors.is_empty() {
@@ -290,7 +295,12 @@ pub fn check(model: &Model, attachments: &Attachments) -> Result<Graph, Diagnost
             .sort_by_key(|diagnostic| diagnostic.span.start);
         return Err(checker.errors);
     }
-    let nodes: Vec<_> = checker.nodes.into_iter().flatten().collect();
+    let nodes: Vec<_> = checker
+        .nodes
+        .into_iter()
+        .flatten()
+        .map(Cow::into_owned)
+        .collect();
     let (conditioned, free) = partition(&nodes, &order);
     Ok(Graph {
         nodes,
