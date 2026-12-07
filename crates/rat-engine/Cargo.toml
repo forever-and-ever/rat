@@ -10,6 +10,10 @@ version.workspace = true
 keywords = ["bayesian", "probabilistic", "mcmc", "inference", "statistics"]
 categories = ["science", "mathematics"]
 
+[dependencies]
+rustfft = "6.4.1"
+statrs = { version = "0.19.1", default-features = false }
+
 [lib]
 name = "rat_engine"
 

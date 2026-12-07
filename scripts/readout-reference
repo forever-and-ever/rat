@@ -1,0 +1,166 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["arviz==0.23.4", "numpy==2.5.5", "scipy==1.18.1"]
+# ///
+"""Regenerate the readout conformance tables. Cargo does not invoke this."""
+
+from pathlib import Path
+
+import arviz as az
+import numpy as np
+from numpy.typing import NDArray
+from scipy.signal import lfilter
+from scipy.special import rel_entr
+
+type Draws = NDArray[np.float64]
+
+OUT = Path(__file__).resolve().parents[1] / "crates/rat-engine/tests/readout"
+
+
+def share(groups: NDArray[np.intp], target: Draws) -> float:
+    """Correlation ratio with the conditional bin-mean variance removed."""
+    sizes = np.bincount(groups)
+    centers = np.bincount(groups, weights=target) / sizes
+    total = float(np.sum((target - target.mean()) ** 2))
+    within = np.bincount(groups, weights=(target - centers[groups]) ** 2)
+    correction = np.sum((1 - sizes / target.size) * within / (sizes - 1))
+    between = np.sum(sizes * (centers - target.mean()) ** 2)
+    return float(np.clip((between - correction) / total, 0, 1))
+
+
+def cjs(target: Draws, weights: Draws) -> float:
+    """priorsense cjs_dist for identical draws with different weights."""
+    order = np.argsort(target)
+    gaps = np.diff(target[order])
+    p = np.arange(1, target.size) / target.size
+    q = np.cumsum(weights[order])[:-1]
+    midpoint = (p + q) / 2
+    js = (rel_entr(p, midpoint) + rel_entr(q, midpoint)) / np.log(2)
+    return float(np.sqrt(np.dot(gaps, js) / np.dot(gaps, p + q)))
+
+
+def power_sensitivity(target: Draws, log_density: Draws) -> tuple[float, float, float]:
+    alpha = 1.01
+    distances = []
+    tails = []
+    for power in (1 / alpha, alpha):
+        log_weights, k = az.psislw((power - 1) * log_density)
+        weights = np.exp(log_weights)
+        distances.append(max(cjs(target, weights), cjs(-target, weights)))
+        tails.append(float(k))
+    return sum(distances) / (2 * float(np.log2(alpha))), tails[0], tails[1]
+
+
+def main() -> None:
+    rng = np.random.default_rng(918275)
+    shape = (4, 100)
+    n = np.prod(shape).item()
+    innovations = rng.normal(size=shape)
+    ordered = innovations.ravel()
+    tied = (innovations > 0.21).astype(float)
+    levels = rng.choice(3, p=(0.19, 0.26, 0.55), size=n)
+    sticky = lfilter([1], [1, -0.82], innovations, axis=1) + np.arange(4)[:, None] / 3
+    antithetic = lfilter([1], [1, 0.82], innovations, axis=1)
+    dispersed = innovations * np.exp(np.arange(4)[:, None] / 2)
+    energy = 11 + lfilter([1], [1, -0.93], rng.normal(size=shape), axis=1)
+    divergent = rng.uniform(size=shape) < 0.011
+    target = 2 * ordered + tied.ravel() ** 2 + levels + rng.normal(size=n)
+    prior = -0.5 * (target - 10) ** 2
+    likelihood = -0.5 * rng.normal(size=n) ** 2
+    light = rng.exponential(0.25, size=n)
+    heavy = rng.exponential(1.5, size=n)
+    np.savetxt(
+        OUT / "draws.tsv",
+        np.column_stack(
+            (
+                sticky.ravel(),
+                antithetic.ravel(),
+                dispersed.ravel(),
+                tied.ravel(),
+                energy.ravel(),
+                divergent.ravel(),
+                ordered,
+                levels,
+                target,
+                prior,
+                likelihood,
+                light,
+                heavy,
+            )
+        ),
+        fmt="%.17g",
+        delimiter="\t",
+        header="sticky\tantithetic\tdispersed\tbool\tenergy\tdivergent\tordered\tlevel\ttarget\tprior\tlikelihood\tlight\theavy",
+        comments="",
+    )
+
+    reference: list[tuple[str, float]] = []
+    for name, draws in (
+        ("sticky", sticky),
+        ("antithetic", antithetic),
+        ("dispersed", dispersed),
+        ("bool", tied),
+    ):
+        # The mcse API takes the sample SD and raw-draw ESS for a mean.
+        reference.extend(
+            (
+                (f"{name}.rhat", float(az.rhat(draws))),
+                (f"{name}.bulk", float(az.ess(draws, method="bulk"))),
+                (f"{name}.tail", float(az.ess(draws, method="tail"))),
+                (f"{name}.mcse.mean", float(az.mcse(draws, method="mean"))),
+            )
+        )
+        for probability in (0.05, 0.5, 0.95):
+            reference.append(
+                (
+                    f"{name}.mcse.{probability}",
+                    float(az.mcse(draws, method="quantile", prob=probability)),
+                )
+            )
+    for i, (bfmi, divergences) in enumerate(
+        zip(az.bfmi(energy), divergent.sum(axis=1), strict=True)
+    ):
+        reference.extend(
+            ((f"bfmi.{i}", float(bfmi)), (f"divergent.{i}", float(divergences)))
+        )
+
+    ranks = np.argsort(np.argsort(ordered))
+    reference.extend(
+        (
+            ("share.ordered", share(ranks // 20, target)),
+            ("share.bool", share(tied.ravel().astype(np.intp), target)),
+            ("share.level", share(levels.astype(np.intp), target)),
+        )
+    )
+    for name, density in (("prior", prior), ("likelihood", likelihood)):
+        score, lower, upper = power_sensitivity(target, density)
+        reference.extend(
+            (
+                (f"{name}.sensitivity", score),
+                (f"{name}.lower_k", lower),
+                (f"{name}.upper_k", upper),
+            )
+        )
+
+    smoothed = []
+    for name, ratios in (("light", light), ("heavy", heavy)):
+        weights, k = az.psislw(ratios)
+        smoothed.append(np.exp(weights))
+        reference.append((f"{name}.k", float(k)))
+    np.savetxt(
+        OUT / "weights.tsv",
+        np.column_stack(smoothed),
+        fmt="%.17g",
+        delimiter="\t",
+        header="light\theavy",
+        comments="",
+    )
+    (OUT / "estimates.tsv").write_text(
+        "estimate\tvalue\n"
+        + "".join(f"{name}\t{value:.17g}\n" for name, value in reference)
+    )
+
+
+if __name__ == "__main__":
+    main()

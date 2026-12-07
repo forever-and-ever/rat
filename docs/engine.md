@@ -113,10 +113,18 @@ noise from unchanged nodes.
 
 ## Diagnostics
 
-An Ensemble is suspect when any of these fail: rank-normalized split R̂ ≤
-1.01, bulk and tail ESS ≥ 400, no divergent transitions, E-BFMI ≥ 0.3
-(Vehtari et al. 2021), and Pareto k̂ ≤ 0.7 wherever importance weights are used
-(Vehtari et al. 2024). The reasons travel with every readout taken from it.
+For NUTS, each monitored draw column reports the larger of the
+rank-normalized and folded split R̂, bulk and tail effective sample size
+(ESS), and Monte Carlo standard errors for means and requested quantiles
+(Vehtari et al. 2021). Energy Bayesian fraction of missing information
+(E-BFMI; Betancourt 2016) and counts of divergent transitions are per chain.
+
+An Ensemble is suspect when any applicable check fails: R̂ ≤ 1.01, bulk
+and tail ESS ≥ 400, no divergent transitions, E-BFMI ≥ 0.3, and Pareto
+k̂ ≤ 0.7 wherever importance weights are used (Vehtari et al. 2024).
+Unavailable R̂, E-BFMI or k̂ also fail their checks. Equal importance
+ratios need no tail fit and pass the importance check. The reasons travel
+with every readout taken from the Ensemble.
 
 ## What-ifs
 
@@ -127,15 +135,21 @@ sampling and is accepted when k̂ ≤ 0.7; any other Gambit runs its model.
 
 ## Drivers
 
-For a target expression T, each random node X receives the share of Var(T) it
-explains, Var(E[T | X]) / Var(T), estimated from the Ensemble by binning the
-draws on X into ⌈√N⌉ equal-count bins with the given-data bias correction
-(Plischke, Borgonovo and Smith 2013). A node over plates enters through the
-mean of its elements; Bool and Level nodes are grouped by value. On the NUTS
-and SMC routes, power-scaling sensitivity (Kallioinen et al. 2024) adds, for
-the prior and for the likelihood, the derivative of the cumulative
-Jensen–Shannon distance of T under powers 1 ± 0.01 obtained by PSIS
-reweighting; a value above 0.05 flags sensitivity.
+For a target expression T, each random node X receives the share of
+Var(T) it explains, Var(E[T | X]) / Var(T). The given-data estimator
+(Plischke, Borgonovo and Smith 2013, §8) divides the sum of squares between
+bins by the total sum of squares. Use ⌈√N⌉ equal-count bins, moving each
+boundary past any tied values. Bool and Level draws are grouped by value;
+a numeric node over plates enters through the mean of its elements.
+For a bin of size n, subtract (1 − n/N) times its sample variance from
+the between-bin sum of squares to correct inflation from noisy bin means.
+Clamp negative estimates to zero. The estimate is unavailable for constant
+targets or singleton bins.
+
+On NUTS and SMC, power-scaling sensitivity (Kallioinen et al. 2024) reports
+the mean absolute slope of the cumulative Jensen–Shannon distance of T
+with respect to log₂(power), using PSIS at powers 1/1.01 and 1.01. A value
+above 0.05 flags sensitivity. Both fits report their Pareto tail status.
 
 ## Ensemble
 
