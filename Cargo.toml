@@ -8,11 +8,11 @@ license = "MIT"
 readme = "README.md"
 repository = "https://github.com/forever-and-ever/rat"
 rust-version = "1.99.0"
-version = "0.1.0"
+version = "0.1.1"
 
 [workspace.dependencies]
-eternalist-rat-contract = { path = "crates/rat-contract", version = "0.1.0" }
-eternalist-rat-engine = { path = "crates/rat-engine", version = "0.1.0" }
+eternalist-rat-contract = { path = "crates/rat-contract", version = "0.1.1" }
+eternalist-rat-engine = { path = "crates/rat-engine", version = "0.1.1" }
 
 [workspace.lints.rust]
 warnings = "deny"
