@@ -11,6 +11,7 @@ keywords = ["bayesian", "probabilistic", "mcmc", "inference", "statistics"]
 categories = ["science", "mathematics"]
 
 [dependencies]
+csv = "1.4"
 nuts-rs = { version = "0.19", default-features = false }
 rustfft = "6.4.1"
 siphasher = "1.0.4"

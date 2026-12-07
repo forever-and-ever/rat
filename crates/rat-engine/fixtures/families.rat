@@ -1,0 +1,96 @@
+question "How do the available family parameterizations compose?"
+
+unit gram
+
+plate event = 1 ..= 3
+
+correlation[event] ~ LKJ(eta: 1)
+  gloss "Correlation across the event"
+
+vector[event] ~ MvNormal(mean: 0 * gram, sd: 1 * gram, corr: correlation)
+  gloss "Correlated outcomes"
+
+composition[event] ~ Dirichlet(alpha: 1 + event)
+  gloss "Simplex component"
+
+probability ~ Beta(mean: 0.4, concentration: 10)
+  gloss "Success probability"
+  because "Weakly informative" judgment by owner
+
+success ~ Bernoulli(p: probability)
+  gloss "First trial"
+
+successes ~ Binomial(n: 3, p: probability)
+  gloss "Successes in three trials"
+  because "Three trials planned" judgment by owner
+
+batch ~ BetaBinomial(n: successes, alpha: 1, beta: 1)
+  gloss "Successes in an uncertain batch"
+
+mean_mass = 10 * gram
+  gloss "Mean mass"
+  because "Representative nominal mass" judgment by owner
+
+deviation = 2 * gram
+  gloss "Mass deviation"
+  because "Nominal mass deviation" judgment by owner
+
+gamma_moments ~ Gamma(mean: mean_mass, sd: deviation)
+  gloss "Gamma fitted by moments"
+
+gamma_rate ~ Gamma(shape: 1, rate: 1 / gram)
+  gloss "Gamma fitted by shape and rate"
+
+inverse_gamma ~ InverseGamma(shape: 1, scale: deviation)
+  gloss "Inverse gamma"
+
+length ~ Exponential(mean: mean_mass)
+  gloss "Exponential fitted by mean"
+
+arrival ~ Exponential(rate: 1 / mean_mass)
+  gloss "Exponential fitted by rate"
+
+weibull ~ Weibull(shape: 1, scale: deviation)
+  gloss "Weibull fitted by scale"
+
+positive ~ LogNormal(median: mean_mass, sigma: 1)
+  gloss "Lognormal fitted by log deviation"
+
+folded ~ LogNormal(median: mean_mass, fold95: 2)
+  gloss "Lognormal fitted by interval fold"
+  because "A factor of two" judgment by owner
+
+fat_tail ~ StudentT(dof: 1, mean: mean_mass, scale: deviation)
+  gloss "Student tail"
+
+heavy ~ Cauchy(location: mean_mass, scale: deviation)
+  gloss "Cauchy tail"
+
+half_gaussian ~ HalfNormal(sd: deviation)
+  gloss "Gaussian tail above zero"
+
+half_student ~ HalfStudentT(dof: 1, scale: deviation)
+  gloss "Student tail above zero"
+
+flat ~ Uniform(low: 0 * gram, high: mean_mass)
+  gloss "Uniform interval"
+
+concentrated ~ PERT(low: 0 * gram, mode: deviation, high: mean_mass)
+  gloss "Asymmetric bounded distribution"
+
+flat_metalog ~ Quantiles(p10: 0.1, p50: 0.5, p90: 0.9, low: 0, high: 1)
+  gloss "Bounded logistic metalog"
+  because "Symmetric assessed quantiles" judgment by owner
+
+incidents ~ Poisson(rate: mean_mass)
+  gloss "Count with units"
+
+scatter ~ NegativeBinomial(mean: mean_mass, dispersion: 1)
+  gloss "Overdispersed count with units"
+
+attempts ~ Geometric(p: probability)
+  gloss "Failures before success"
+
+target vector[2]
+target scatter
+target flat_metalog

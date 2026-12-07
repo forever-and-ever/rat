@@ -1,0 +1,46 @@
+question "What changes across periods and regions?"
+
+unit sqm
+
+plate period = -2 ..= 0
+plate region = 1 ..= 2
+plate samples = rows("cases.csv")
+
+readings[samples] = column("cases.csv", "size") * sqm
+  gloss "Recorded floor area"
+  source "Survey \"A\" \\ ledger"
+
+mean_area = mean(samples: readings[samples])
+  gloss "Mean measured area"
+
+step[period] = [1, 0, -1] * sqm
+  gloss "Known adjustment"
+  because "Signed changes in floor area" judgment by owner
+
+trial[region, period] ~ Normal(mean: 0 * sqm, sd: 1 * sqm) = { [1, -2]: 0, [2, 0]: 1 } * sqm
+  gloss "Observed and unobserved trial measurements"
+  because "Two measurement records" data by owner
+  source "Floor areas"
+
+drift[period] ~ Normal(mean: drift[period - 1], sd: 1 * sqm) centred from mean_area
+  gloss "Annual random walk in floor area"
+
+occupation[period] ~ Bernoulli(p: 1) = [true, true, true]
+  gloss "Occupied at every step"
+  because "Occupancy known" data by owner
+  source "Occupancy records"
+
+area[period] = area[period - 1] + if occupation[period] { step[period] } else if period == 0 { drift[period] } else { 0 * sqm } from mean_area
+  gloss "Area after each step"
+
+root_area[period] = area[period] ^ (1 / 2)
+  gloss "Square root of area"
+  because "Apply the square root" judgment by owner
+
+all_areas = max(period: abs(area[period]))
+  gloss "Maximum absolute area"
+
+target root_area[-1]
+target trial
+
+omit "No regional adjustment"

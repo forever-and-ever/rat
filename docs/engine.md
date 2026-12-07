@@ -10,8 +10,8 @@ supply text, attachment bytes and settings.
 |---|---|
 | `syntax` | lexer, parser, syntax tree with source spans, canonical printer, edits (put, drop, rename, plate, target, omission, question) and Gambit operations on the syntax tree |
 | `check` | name resolution, types, units, plates, recurrences, the explanation law, lowering of each parameter set to canonical parameters; produces the typed graph |
-| `numeric` | special functions, canonical families, constraining transforms and forward uniforms |
-| `metalog` | fitting and evaluating Quantiles |
+| `numeric` | special functions; per family the log density and its gradient, CDF and quantile function; constraining transforms; forward uniforms |
+| `metalog` | fitting Quantiles from three to five quantiles, feasibility, quantile function and derivative |
 | `program` | arrays over named axes, the instruction set, forward evaluation, reverse-mode gradients |
 | `compile` | typed graph and optional Gambit to a forward program and, when there are observations, a density program |
 | `infer` | the routes below; drawing enumerated nodes after NUTS |
@@ -57,7 +57,7 @@ these terms only.
 | Bernoulli | p | |
 | Binomial | n, p | |
 | BetaBinomial | n, α, β | |
-| Categorical | p₁ … p_K | weights divided by their sum |
+| Categorical | p₁ … p_K, in ascending level identity | weights divided by their sum |
 | Poisson | λ | |
 | NegativeBinomial | μ, φ, variance μ + μ² / φ | |
 | Geometric | p | |
@@ -82,6 +82,7 @@ an invalid parameter has log density NaN. Neither case yields a gradient.
 The observed nodes and their random ancestors form the conditioned set; every
 other random node is in the free set. A route draws the conditioned set; the
 free set and the computed nodes are then evaluated forward for each draw.
+An observed node with sparse data retains random elements in the conditioned set.
 
 1. **Forward**: the conditioned set is empty. Exact ancestral sampling,
    vectorized over the draw axis and batched across threads.

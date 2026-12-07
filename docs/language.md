@@ -14,7 +14,7 @@ described at the end.
 - A family matches `[A-Z][A-Za-z0-9]*` and names a distribution.
 - A number matches `[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9]+)?`;
   underscores are ignored.
-- A string is `"…"` on one line. Its only escapes are `\"` and `\\`.
+- A string is `"…"` on one line. Its only escapes are `\"` and `\`.
 - Reserved words are not names: `question unit plate rows column target omit
   gloss because source by data reference judgment owner agent from if else
   match true false centred set prior observe`.
@@ -36,6 +36,7 @@ mixes months and years converts through a constant node.
 A range plate's indices are the integers between its bounds, inclusive; in
 expressions they are dimensionless Count values. A rows plate has one index
 per row of a CSV attachment, numbered from 1; its indices are not values.
+Range indices are integers between −2⁵³ and 2⁵³.
 
 A target names a quantity the model exists to estimate: a node, or one
 element of a node written with integer indices, such as `value[3]`.
@@ -66,30 +67,36 @@ Each node statement is followed by its annotations, in this order:
 
 - `gloss "<text>"`: what the node is. Required on every node.
 - `because "<text>" <basis> by <who>`: why the node has its numbers. Required
-  on every observed node and on every node whose statement contains a number
-  literal, outside an index, other than 0 and 1; allowed on every node. The
+  on every observed node and on every node whose statement contains a signed
+  number literal other than 0 or 1 outside an index; allowed on every node. The
   basis is `data` (a measurement or record named in the sources),
   `reference` (a reference class of past cases listed in the sources) or
   `judgment` (a best guess). The asserter `<who>` is `owner` or `agent`.
+  A data or reference basis requires at least one source.
 - `source "<label>"` or `source "<label>" "<url>"`: at most 5 per node.
 
 ### Data
 
-Data takes one of three forms, each optionally followed by `* <unit
+Data takes one of four forms, each optionally followed by `* <unit
 expression>`:
 
 - a literal: a number, `true`, `false` or a level name;
 - a list `[<literal>, …]`, for a node over one plate whose extent equals the
   list's length;
 - `column("<attachment>", "<column>")`, for a node over that attachment's rows
-  plate.
+  plate;
+- `{ [<integer>, …]: <literal>, … }`, for observations of individual
+  elements of a plated, non-joint node. Each coordinate occurs once; elements
+  without data are still random.
 
-Data appears only as the whole right side of a computed node, which makes it a
-constant node, or after `=` in an observed node. A CSV cell that does not
+Lists and columns also supply constant arrays as the whole right side of a
+computed node. A CSV cell that does not
 parse as the node's type is a checker error; missing values are not
 supported.
 
 ## Expressions
+
+The parser limits an expression to 512 terms and 128 levels of nesting.
 
 Precedence, from tightest to loosest:
 
@@ -109,7 +116,8 @@ gives one index per plate of the node, in the node's plate order: a plate in
 scope, an integer (an index of that plate), or `<plate> - 1` inside a
 recurrence. A reference never omits an index; there is no implicit
 broadcasting. The plates in scope are the defining node's plates and those
-bound by enclosing reductions.
+bound by enclosing reductions. A reduction does not rebind an in-scope or
+defining plate.
 
 - Reductions bind a plate: `sum(<plate>: <expr>)`, `prod(…)`, `mean(…)`,
   `min(…)`, `max(…)`.
@@ -137,7 +145,8 @@ dimensionless.
   require equal dimensions.
 - `*` and `/` multiply and divide dimensions.
 - `x ^ e` requires `e` to be a dimensionless constant when `x` has a
-  dimension, and raises the dimension to `e`.
+  dimension, and raises the dimension to `e`. The checker evaluates the exponent as a rational
+  with signed 128-bit numerator and positive denominator.
 - `sqrt` halves exponents; `abs`, `floor`, `ceil`, `sum`, `mean`, `min` and
   `max` preserve the dimension.
 - `exp`, `log`, `log1p`, `expm1`, `logit`, `inv_logit` and `prod` take and
@@ -179,18 +188,22 @@ one.
 
 - `fold95` places 95 % of the mass between median ÷ fold95 and median ×
   fold95; it exceeds 1.
-- Categorical weights are non-negative and are normalized to probabilities.
+- Categorical weights are non-negative, with at least one positive weight.
+  The checker normalizes them to probabilities.
 - Quantiles fits a metalog distribution (Keelin 2016) with one term per
   quantile given; `low` and `high` select the semi-bounded or bounded form.
   Its arguments are constant, its quantiles strictly increase, and the fitted
-  quantile function must strictly increase; otherwise the checker refuses it.
+  quantile function must have a positive derivative throughout (0, 1). The
+  checker refuses fits it cannot certify. Quantiles is not a likelihood.
 - BaseRate is Beta(hits + ½, of − hits + ½): Jeffreys' prior updated by the
   reference class. Its arguments are constant with 0 ≤ hits ≤ of; its sources
   list the reference-class cases.
 - In Dirichlet, LKJ and MvNormal the last plate of the node's plate list is
-  the event plate. A parameter given per event index is an expression with the
-  event plate in scope. An LKJ node is referenced only as an MvNormal `corr`
-  argument.
+  the event plate and has at least two indices. A parameter given per event
+  index is an expression with the event plate in scope. An LKJ node supplies
+  only an MvNormal `corr` argument: the reference fixes the LKJ node's outer
+  indices and omits its event index. The event plate does not scope `eta`.
+  Joint events cannot recur or be observed in part; LKJ cannot be observed.
 
 ## Gambits
 
@@ -199,9 +212,12 @@ A Gambit is a list of operations that turns a model into a what-if:
 - `set <reference> = <expr>`: an intervention. The node becomes the
   expression and its parents stop influencing it. An element reference such
   as `set rate[2] = 0.07` applies only to computed nodes over range plates.
+  A categorical intervention retains the distribution's levels and replaces
+  its weights: one for the selected level and zero for the others.
 - `prior <name> ~ <Family>(…)`: replaces a random node's distribution.
 - `observe <reference> = <data>`: a hypothetical observation of a random node
-  or element.
+  or element. Observation cannot replace a recurrence. An element observation
+  takes one literal and becomes the sparse data form above on adoption.
 
 A Gambit applies only if the model it produces passes the checker. Adopting a
 Gambit rewrites the model the same way and gives every rewritten node
@@ -275,6 +291,7 @@ printing canonical text reproduces it byte for byte.
     escalation ~ BaseRate(hits: 2, of: 7)
       gloss "Chance oversight escalates to state control"
       because "Connecticut oversight cases 1991–2025: two of seven escalated" reference by agent
+      source "Connecticut municipal oversight cases"
 
     regime ~ Categorical(oversight: 1 - escalation, takeover: escalation)
       gloss "Fiscal regime over the holding period"
