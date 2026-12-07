@@ -3,6 +3,7 @@ mod commands;
 mod gambits;
 mod inspector;
 mod reading;
+mod scope;
 mod workspace;
 
 use std::{
@@ -14,6 +15,7 @@ use std::{
 
 use brass_poolrooms::{
     chrome,
+    chrome::afterglow,
     water::{Domain, Frame, Surface, Wetness},
 };
 use egui::{Context, Rect, Ui};
@@ -598,13 +600,16 @@ impl Rat {
             }
         }
         let empty = BTreeSet::new();
-        let fresh = if let Some(until) = self.fresh_until.filter(|until| *until > Instant::now()) {
-            ui.ctx()
-                .request_repaint_after(until.saturating_duration_since(Instant::now()));
-            &table.fresh
-        } else {
-            &empty
-        };
+        let (fresh, glow) =
+            if let Some(until) = self.fresh_until.filter(|until| *until > Instant::now()) {
+                ui.ctx().request_repaint();
+                let remaining = until
+                    .saturating_duration_since(Instant::now())
+                    .as_secs_f32();
+                (&table.fresh, afterglow(1.5 - remaining).unwrap_or(1.0))
+            } else {
+                (&empty, 1.0)
+            };
         let view = board::View {
             diagram: &table.diagram,
             selection: &sight.selected.clone(),
@@ -613,6 +618,10 @@ impl Rat {
             marked: &marked,
             belief: Reading::ready(baseline),
             gambit: Reading::ready(gambit),
+            glow,
+            picture: u64::from(table.revision.number.get()).rotate_left(32)
+                ^ u64::from(Reading::ready(baseline).is_some())
+                ^ (u64::from(Reading::ready(gambit).is_some()) << 1),
         };
         let action = board::show(ui, &view, &mut sight);
         if let Some(saved) = self.table_sight_mut()
