@@ -33,7 +33,7 @@ eternalist-apps = "0.16.0"
 eternalist-rat-contract.workspace = true
 eternalist-rat-engine.workspace = true
 getrandom = "0.4"
-libmcp = "3.0.0"
+libmcp = "3.0.1"
 notify = "8"
 rmcp = { version = "3.2", default-features = false, features = ["server", "transport-io"] }
 schemars = "1.2"

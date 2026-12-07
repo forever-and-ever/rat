@@ -1898,9 +1898,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libmcp"
-version = "3.0.0"
+version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e21ea528893ae0ff9a5fa3bf3241863f60717ff3199893e9feba683b3045b52"
+checksum = "5fe3c894e0666c6615f1d4251c3fdb36abc8d6d5e3c7fb2da6a2d5e122d76f8a"
 dependencies = [
  "libmcp-derive",
  "rustix 1.1.6",
@@ -1917,9 +1917,9 @@ dependencies = [
 
 [[package]]
 name = "libmcp-derive"
-version = "3.0.0"
+version = "3.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c61bdd28cd098586a5a02ef35d0fa11c0b27be8d1392dbd00bf67495149bdb12"
+checksum = "e77d70d64cf20e709bfe9ff54fe362212b79f8189cda3e057a090310534e9fc0"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
