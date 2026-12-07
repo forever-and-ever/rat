@@ -1,0 +1,11 @@
+schema = 1
+name = "rat"
+package = "eternalist-rat"
+binary = "rat"
+arguments = ["mcp", "serve"]
+gate = ["./check.py", "verify"]
+
+[state]
+mode = "versioned"
+readable = [1]
+writable = 1

@@ -56,6 +56,11 @@ head. A patch whose operations touch only nodes unchanged since its base is
 rebased onto the new head; any other conflict is refused, naming the nodes
 both sides changed. Readers ignore `tmp/`.
 
+The Sandtable's `tmp/writer.lock` serializes publication and Mark updates.
+A writer reaps abandoned scratch files under this lock. Attachments needed
+by a checked Revision are linked before the Revision, so every visible
+Revision can read its attachments.
+
 ### Attachment
 
 A CSV file with a header row, named by the SHA-256 of its bytes and never
@@ -82,7 +87,7 @@ dismisses. `note` is optional.
 `rat.toml`, admitted and settled by `ConfigurationLedger`:
 
     format = 1
-    font_size = …
+    font_size = "standard"
 
     [inference]
     forward_draws = 16384
@@ -95,7 +100,7 @@ dismisses. `note` is optional.
     ceiling_mib = 2048
 
 The MCP reads the same file, so the agent and the GUI compute the same
-Ensembles.
+Ensembles. Font sizes are `standard`, `large` and `extra_large`.
 
 ## State
 
@@ -139,7 +144,8 @@ A Gambit file:
       "prior growth ~ Normal(mean: -0.01, sd: 0.04)",
     ]
 
-The GUI writes state through `SettledScribe`. A Gambit whose base is older
+Gambit names follow the Sandtable slug grammar. The GUI writes state through
+`SettledScribe`. A Gambit whose base is older
 than the head is re-applied to the head and kept when it still passes the
 checker; otherwise it is kept and marked stale.
 
@@ -150,12 +156,14 @@ checker; otherwise it is kept and marked stale.
 
 Platforms without a runtime directory use `cache/mailbox` instead.
 
-A Flare names a Sandtable, nodes, a note and an expiry ten minutes after it
-is fired. The GUI pulses the newest unexpired Flare of the open Sandtable
-until it expires or the owner selects a flared node.
+A Flare has `sandtable`, `nodes`, `note` and `expires`, a UTC timestamp ten
+minutes after it is fired. A new Flare replaces the session's previous one.
+The GUI pulses the newest unexpired Flare of the open Sandtable until it
+expires or the owner selects a flared node.
 
-A Proposal is a Gambit file the MCP creates atomically. The GUI moves it into
-state as a Gambit by `agent` when it next runs, then deletes it.
+A Proposal contains the Gambit fields and a `sandtable` slug. The MCP
+creates it atomically. The GUI moves it into state as a Gambit by `agent`
+when it next runs, then deletes it.
 
 ## Cache
 
@@ -165,13 +173,21 @@ state as a Gambit by `agent` when it next runs, then deletes it.
 
 The key is the SHA-256 of the engine's epoch, the canonical model text, the
 attachment hashes, the canonical Gambit operations, the inference settings and
-the seed. `draws.f64` holds little-endian f64 values: for each node in
+the seed, serialized as format-1 TOML. The seed is the first eight bytes
+of SHA-256 over the UTF-8 Sandtable slug, interpreted as a little-endian
+unsigned integer and written as 16 lowercase hexadecimal digits.
+`draws.f64` holds little-endian f64 values: for each node in
 manifest order, for each element in row-major plate order, every draw. The
 manifest records the key's inputs, the route, the draw count, chain
 boundaries, each node's plates, extents and offset, the diagnostics, and the
-offsets of the log-prior and log-likelihood columns.
+offsets of the log-prior and log-likelihood columns. Offsets count f64 values;
+chain boundaries start at zero and end at the draw count.
 
 A process computing an Ensemble holds an exclusive lock on its claim file;
-another process wanting the same key waits for the manifest. Retention keeps
-the Ensembles of each Sandtable's newest eight Revisions and their Gambits
-within `ceiling_mib`, evicting the least recently read first.
+another process wanting the same key waits for the claim and rechecks the
+manifest. A producer publishes the manifest and draws by renaming their
+complete directory under the retention lock. The manifest lists the
+Sandtable and Revision pairs that use the Ensemble. Retention removes
+unclaimed Ensembles outside the newest eight Revisions of all their
+Sandtables, then the least recently read until the cache fits
+`ceiling_mib`. Publishing does not exceed the ceiling to keep a busy claim.
