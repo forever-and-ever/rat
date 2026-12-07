@@ -10,6 +10,9 @@ version.workspace = true
 keywords = ["bayesian", "probabilistic", "mcmc", "inference", "statistics"]
 categories = ["science", "mathematics"]
 
+[dependencies]
+csv = "1.4"
+
 [lib]
 name = "rat_engine"
 

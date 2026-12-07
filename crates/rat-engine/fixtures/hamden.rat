@@ -1,0 +1,29 @@
+question "Hamden house value after three years, net of fiscal and political risk"
+
+unit usd
+
+plate year = 1 ..= 3
+
+price ~ LogNormal(median: 285_000 * usd, fold95: 1.2)
+  gloss "Fair market value today"
+  because "Zestimate 289k; six nearby sales Sep–Nov 2026, median 281k" data by agent
+  source "Zillow listing" "https://www.zillow.com/"
+
+escalation ~ BaseRate(hits: 2, of: 7)
+  gloss "Chance oversight escalates to state control"
+  because "Connecticut oversight cases 1991–2025: two of seven escalated" reference by agent
+  source "Connecticut municipal oversight cases"
+
+regime ~ Categorical(oversight: 1 - escalation, takeover: escalation)
+  gloss "Fiscal regime over the holding period"
+
+growth[year] ~ Normal(mean: match regime { oversight => 0.02, takeover => -0.03 }, sd: 0.05)
+  gloss "Annual change in market value"
+  because "County trend, discounted under state control" judgment by agent
+
+value[year] = value[year - 1] * (1 + growth[year]) from price
+  gloss "Market value at the end of each year"
+
+target value[3]
+
+omit "No renovation, forced sale or change in mortgage rates"
