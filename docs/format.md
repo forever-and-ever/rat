@@ -184,8 +184,9 @@ boundaries, each node's plates, extents and offset, the diagnostics, and the
 offsets of the log-prior and log-likelihood columns, and the log evidence
 when computed. For an LKJ node, the last extent is K(K + 1)/2 for its
 packed row-major Cholesky lower triangle; its other extents follow the
-declared plates. Offsets count f64 values;
-chain boundaries start at zero and end at the draw count.
+declared plates. Offsets count f64 values. Chain boundaries start at zero
+and end at the draw count; the list is empty for draws without chains.
+Diagnostics retain typed suspect reasons.
 
 A process computing an Ensemble holds an exclusive lock on its claim file;
 another process wanting the same key waits for the claim and rechecks the

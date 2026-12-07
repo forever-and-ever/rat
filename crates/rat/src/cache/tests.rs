@@ -43,7 +43,7 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
     let layout = Layout {
         route: Route::Forward,
         draws: 75_000,
-        chain_boundaries: vec![0, 75_000],
+        chain_boundaries: Vec::new(),
         nodes: vec![NodeColumn {
             node: "x".into(),
             plates: Vec::new(),
@@ -52,6 +52,7 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
         }],
         diagnostics: Diagnostics::default(),
         densities: None,
+        log_evidence: None,
     };
     let first = cache.claim(inputs.clone())?;
     first.publish(origin.clone(), layout.clone(), repeat_n(1.0, 75_000))?;

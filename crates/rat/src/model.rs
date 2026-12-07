@@ -63,7 +63,13 @@ pub fn adopt(
         reason.as_ref().map(RevisionReason::as_str),
     )
     .map_err(diagnostics)?;
-    let prepared = checked(table, &edited, head.attachments, Unpublished::new())?;
+    let prepared = checked(
+        table,
+        &edited,
+        head.attachments,
+        Unpublished::new(),
+        |_, errors| diagnostics(errors),
+    )?;
     let reason = match reason {
         Some(reason) => reason,
         None => RevisionReason::admit(gambit.description.as_str().to_owned(), "Revision reason")?,
@@ -91,16 +97,23 @@ pub(crate) fn checked(
     model: &Model,
     attachments: Bindings,
     pending: Unpublished,
+    report: impl FnOnce(&Model, Diagnostics) -> Fault,
 ) -> Result<CheckedRevision> {
-    check::check(model, &attachment_bytes(table, &attachments, &pending)?).map_err(diagnostics)?;
+    let printed = syntax::print(model);
+    let canonical = syntax::parse(&printed).map_err(diagnostics)?;
+    check::check(
+        &canonical,
+        &attachment_bytes(table, &attachments, &pending)?,
+    )
+    .map_err(|errors| report(&canonical, errors))?;
     Ok(CheckedRevision {
-        model: syntax::print(model),
+        model: printed,
         attachments,
         pending,
     })
 }
 
-fn attachment_bytes(
+pub(crate) fn attachment_bytes(
     table: &Sandtable,
     bindings: &Bindings,
     pending: &Unpublished,
@@ -137,8 +150,10 @@ pub(crate) fn canonical_operations(
     Ok(ops.iter().map(|op| op.value.to_string()).collect())
 }
 
-fn parse_operations(operations: &[String]) -> Result<Vec<At<Operation>>> {
-    collect_errors(operations.iter().enumerate().map(|(i, operation)| {
+pub(crate) fn parse_operations<'a>(
+    operations: impl IntoIterator<Item = &'a String>,
+) -> Result<Vec<At<Operation>>> {
+    collect_errors(operations.into_iter().enumerate().map(|(i, operation)| {
         syntax::parse_operation(operation).map_err(|diagnostics| {
             Fault::Input(format!(
                 "operation {}:\n{}",

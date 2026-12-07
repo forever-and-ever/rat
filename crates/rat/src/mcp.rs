@@ -32,7 +32,7 @@ use tokio::sync::Semaphore;
 use crate::{
     Fault, Result, application_paths,
     data::Data,
-    inference::{Inference, Unavailable},
+    inference::{Engine, Inference},
     mailbox::{Mailbox, SessionId},
     state::State,
 };
@@ -47,7 +47,7 @@ pub(super) fn serve() -> Result<()> {
         mailbox: Mailbox::new(&paths),
         state: State::new(&paths.state),
         session: SessionId::new()?,
-        inference: Unavailable,
+        inference: Engine::default(),
         paths,
         started: Instant::now(),
         initialized: AtomicBool::new(false),

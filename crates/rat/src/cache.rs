@@ -1,5 +1,7 @@
 //! Ensemble custody, publication and retention.
 
+mod posterior;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -8,6 +10,8 @@ use std::{
     time::SystemTime,
 };
 
+pub use rat_engine::compile::Route;
+use rat_engine::readout::SuspectReason;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -97,9 +101,9 @@ impl Inputs {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Route {
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Route", rename_all = "snake_case")]
+pub(crate) enum RouteWire {
     Forward,
     Nuts,
     Smc,
@@ -127,35 +131,54 @@ pub struct DensityColumns {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Diagnostics {
-    pub suspect: Vec<String>,
-    pub split_rhat: Option<f64>,
-    pub bulk_ess: Option<f64>,
-    pub tail_ess: Option<f64>,
-    pub divergences: Option<u64>,
-    pub e_bfmi: Option<f64>,
-    pub pareto_k: Option<f64>,
+    pub suspect: Vec<StoredSuspectReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StoredSuspectReason(#[serde(with = "SuspectRecord")] pub SuspectReason);
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    remote = "SuspectReason",
+    tag = "kind",
+    content = "reading",
+    rename_all = "snake_case"
+)]
+enum SuspectRecord {
+    RHat(f64),
+    RHatUnavailable,
+    BulkEss(f64),
+    TailEss(f64),
+    Divergences { chain: usize, count: usize },
+    EnergyBfmi { chain: usize, value: f64 },
+    EnergyBfmiUnavailable { chain: usize },
+    ParetoK(f64),
+    ParetoKUnavailable,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
+    #[serde(with = "RouteWire")]
     pub route: Route,
     pub draws: u32,
     pub chain_boundaries: Vec<u32>,
     pub nodes: Vec<NodeColumn>,
     pub diagnostics: Diagnostics,
     pub densities: Option<DensityColumns>,
+    pub log_evidence: Option<f64>,
 }
 
 impl Layout {
     fn value_count(&self) -> Option<u64> {
+        let chains = &self.chain_boundaries;
         if self.draws == 0
             || self.nodes.is_empty()
-            || self.chain_boundaries.first() != Some(&0)
-            || self.chain_boundaries.last() != Some(&self.draws)
-            || !self
-                .chain_boundaries
-                .windows(2)
-                .all(|ends| ends[0] < ends[1])
+            || (!chains.is_empty()
+                && (self.route != Route::Nuts
+                    || chains.first() != Some(&0)
+                    || chains.last() != Some(&self.draws)
+                    || !chains.windows(2).all(|ends| ends[0] < ends[1])))
         {
             return None;
         }
@@ -360,6 +383,12 @@ impl Claim<'_> {
         let dir = self.cache.ensemble_dir(&self.key);
         let path = dir.join("manifest.toml");
         let Some(mut manifest) = disk::read::<Manifest>(&path)? else {
+            if disk::absent(fs::metadata(&dir), &dir)?.is_some() {
+                return Err(Fault::Corrupt {
+                    path,
+                    detail: "Ensemble directory has no manifest".into(),
+                });
+            }
             return Ok(None);
         };
         let invalid = || Fault::Corrupt {
@@ -372,7 +401,7 @@ impl Claim<'_> {
             .and_then(|n| n.checked_mul(DRAW_BYTES))
             .ok_or_else(invalid)?;
         let file = dir.join("draws.f64");
-        let draws = File::open(&file).at(&file)?;
+        let draws = disk::absent(File::open(&file), &file)?.ok_or_else(invalid)?;
         if draws.metadata().at(&file)?.len() != count
             || manifest.key != self.key
             || manifest.inputs != self.inputs
@@ -398,6 +427,17 @@ impl Claim<'_> {
             remaining: count / DRAW_BYTES,
             _claim: self,
         }))
+    }
+
+    /// Evict the entry under this claim before recomputing it.
+    ///
+    /// # Errors
+    /// Returns a fault if the cache entry cannot be removed.
+    pub fn discard(&mut self) -> Result<()> {
+        let _publisher = Lock::acquire(&self.cache.root.join("claims/retention.lock"))?;
+        let dir = self.cache.ensemble_dir(&self.key);
+        disk::absent(fs::remove_dir_all(&dir), &dir)?;
+        Ok(())
     }
 
     /// Publish a complete Ensemble under this claim.
