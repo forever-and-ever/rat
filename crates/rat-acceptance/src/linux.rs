@@ -114,7 +114,15 @@ fn story(bed: &Testbed, binary: &Path) -> Result<()> {
 
     let target = parameter("p");
     let (x, y) = center(&mut probe, &app, &target)?;
-    let _drag = screen.drag((x - 20, y), (x + 25, y), Drag::default())?;
+    // A loaded host renders the debug build slowly; the default drag can end
+    // before the rail has acquired the press, and no tweak is made.
+    let unhurried = Drag {
+        press_duration: Duration::from_millis(150),
+        steps: 16,
+        duration: Duration::from_millis(500),
+        ..Drag::default()
+    };
+    let _drag = screen.drag((x - 20, y), (x + 25, y), unhurried)?;
     probe.wait(&app, WAIT, "a tweak became a Gambit", |frame| {
         frame.state.gambits == 1 && frame.state.active.as_deref() == Some("gambit-1")
     })?;
