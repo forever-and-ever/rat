@@ -181,6 +181,9 @@ fn compare(repository: &Path, case: &Case, timing: bool) -> Result<bool> {
         ensemble.route,
         ensemble.suspect
     );
+    if !ensemble.chain_tuning.is_empty() {
+        println!("tuning\t{}\t{:?}", case.name, ensemble.chain_tuning);
+    }
     if let Some(seconds) = seconds {
         let throughput = gradient_rate(&graph)?;
         println!(

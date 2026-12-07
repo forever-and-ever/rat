@@ -1,3 +1,5 @@
+use std::f64::consts::TAU;
+
 use crate::{check, syntax};
 
 use super::{
@@ -7,6 +9,54 @@ use super::{
     run::{Target, plan},
 };
 use crate::infer::LogDensity;
+
+#[test]
+fn funnel_density_uses_standard_normal_plate_coordinates() -> Result<(), Error> {
+    let model = graph(
+        r#"
+question "What is the common noise scale?"
+plate group = 1 ..= 2
+scale ~ LogNormal(median: 1, sigma: 1)
+  gloss "Common scale"
+state[group] ~ Normal(mean: 0, sd: scale)
+  gloss "Group effect"
+answer ~ Normal(mean: state[1], sd: 0.6) = 1.3
+  gloss "Measured first group effect"
+  because "One member's measurement" data by owner
+  source "Calibration fixture"
+target scale
+"#,
+    )?;
+    let compiled = super::gradient_program(&model)?.ok_or(Error::InvalidGraph("funnel route"))?;
+    let mut target = compiled.evaluator();
+    assert_eq!(target.dimension(), 3);
+    // The log-scale Jacobian cancels the LogNormal factor, and both plate
+    // coordinates retain their standard normal priors. Only the observed
+    // member carries the posterior coupling between log scale and state.
+    for [t, z, free] in [[-0.7_f64, 0.35, -0.4], [1.1, -0.7, 0.25]] {
+        let mut actual = [0.0; 3];
+        let logp = target.evaluate(&[t, z, free], Some(&mut actual));
+        let scale = t.exp();
+        let effect = scale * z;
+        let residual = (1.3 - effect) / 0.6;
+        let expected = -0.5 * (t * t + z * z + free * free + residual * residual)
+            - 2.0 * TAU.ln()
+            - 0.6_f64.ln();
+        assert!((logp - expected).abs() < 1e-12);
+        let gradient = [
+            -t + residual * effect / 0.6,
+            -z + residual * scale / 0.6,
+            -free,
+        ];
+        assert!(
+            actual
+                .into_iter()
+                .zip(gradient)
+                .all(|(a, b)| (a - b).abs() < 1e-12)
+        );
+    }
+    Ok(())
+}
 
 fn graph(source: &str) -> Result<check::Graph, Error> {
     let model = syntax::parse(source).map_err(Error::Check)?;
@@ -134,6 +184,7 @@ target latency
         columns: vec![Box::new([0.1, 0.9]), Box::new([0.0, 0.0])],
         draws: 2,
         chain_ends: vec![],
+        chain_tuning: vec![],
         seed: 1,
         route: Route::Smc,
         log_prior: None,

@@ -1,6 +1,7 @@
 use std::{
     fs::{self, File, TryLockError},
     io::{self, Write as _},
+    ops::RangeInclusive,
     path::{Path, PathBuf},
 };
 
@@ -61,14 +62,22 @@ struct Document<T> {
 }
 
 pub(crate) fn encode(body: &impl Serialize) -> Result<String> {
-    toml::to_string_pretty(&Document {
-        format: FORMAT,
-        body,
-    })
-    .map_err(|err| Fault::Input(format!("encode TOML: {err}")))
+    encode_versioned(body, FORMAT)
+}
+
+pub(crate) fn encode_versioned(body: &impl Serialize, format: u32) -> Result<String> {
+    toml::to_string_pretty(&Document { format, body })
+        .map_err(|err| Fault::Input(format!("encode TOML: {err}")))
 }
 
 pub(crate) fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    read_versions(path, FORMAT..=FORMAT)
+}
+
+pub(crate) fn read_versions<T: DeserializeOwned>(
+    path: &Path,
+    supported: RangeInclusive<u32>,
+) -> Result<Option<T>> {
     #[derive(Deserialize)]
     struct Version {
         format: u32,
@@ -81,7 +90,7 @@ pub(crate) fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         detail: error.to_string(),
     };
     let Version { format } = toml::from_str(&source).map_err(corrupt)?;
-    if format != FORMAT {
+    if !supported.contains(&format) {
         return Err(Fault::Format {
             path: path.to_owned(),
             format,

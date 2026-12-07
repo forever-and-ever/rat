@@ -94,8 +94,17 @@ An observed node with sparse data retains random elements in the conditioned set
    node's factors stay inside its plate element, and the scalar density
    program fits an arena of 2²³ values. Four Pathfinder paths (Zhang et al.
    2022) supply initial points by Pareto-smoothed importance resampling;
-   `nuts-rs` runs the chains with low-rank mass-matrix adaptation. The
-   eliminated nodes are drawn from their exact joint conditional given
+   `nuts-rs` runs the chains with low-rank mass-matrix adaptation. Each
+   chain starts at target acceptance 0.90 and maximum tree depth 10.
+   The last eighth of warmup screens for divergences or absolute energy
+   errors above 25. After warmup, up to 128 discarded transitions at the
+   adapted step size screen for divergences. A failed screen restarts only
+   that chain at 0.95 and depth 10, then at 0.99 and depth 12 if needed.
+   Without warmup there is no screen; the pilot never exceeds the retained
+   draw count. Retained transitions neither choose the settings nor lose
+   their divergence flags.
+   The Ensemble records each chain's settings. The eliminated nodes are
+   drawn from their exact joint conditional given
    each continuous draw by reversing the contractions. If no continuous
    coordinates remain, contraction alone yields independent draws, without
    chains or Hamiltonian diagnostics.

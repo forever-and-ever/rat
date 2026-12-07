@@ -24,6 +24,38 @@ pub struct NutsSettings {
     pub seed: u64,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NutsTuning {
+    Fast,
+    Careful,
+    Thorough,
+}
+
+impl NutsTuning {
+    pub const fn target_accept(self) -> f64 {
+        match self {
+            Self::Fast => 0.90,
+            Self::Careful => 0.95,
+            Self::Thorough => 0.99,
+        }
+    }
+
+    pub const fn max_depth(self) -> u64 {
+        match self {
+            Self::Fast | Self::Careful => 10,
+            Self::Thorough => 12,
+        }
+    }
+
+    const fn tighter(self) -> Option<Self> {
+        match self {
+            Self::Fast => Some(Self::Careful),
+            Self::Careful => Some(Self::Thorough),
+            Self::Thorough => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ChainDraw {
     pub position: Box<[f64]>,
@@ -33,8 +65,14 @@ pub struct ChainDraw {
 
 #[derive(Debug)]
 pub struct NutsRun {
-    pub chains: Vec<Vec<ChainDraw>>,
+    pub chains: Vec<ChainRun>,
     pub pathfinder_tail: ParetoTail,
+}
+
+#[derive(Debug)]
+pub struct ChainRun {
+    pub tuning: NutsTuning,
+    pub draws: Vec<ChainDraw>,
 }
 
 /// Runs four independent Pathfinder fits, then one NUTS worker per chain.
@@ -52,7 +90,11 @@ pub fn nuts<D: LogDensity>(
     if settings.chains == 0
         || settings.draws == 0
         || dimension == 0
-        || settings.tune.checked_add(settings.draws).is_none()
+        || settings
+            .tune
+            .checked_add(settings.draws)
+            .and_then(|total| total.checked_add(pilot_size(settings)))
+            .is_none()
         || usize::try_from(settings.draws).is_err()
     {
         return Err(InferenceError::InvalidSchedule);
@@ -70,7 +112,7 @@ pub fn nuts<D: LogDensity>(
             .enumerate()
             .map(|(index, start)| {
                 let seed = rng.random();
-                scope.spawn(move || chain(make(), settings, index as u64, seed, &start))
+                scope.spawn(move || chain(make, settings, index as u64, seed, &start))
             })
             .collect();
         workers
@@ -132,47 +174,93 @@ impl<D: LogDensity> CpuLogpFunc for Target<D> {
     }
 }
 
-fn chain(
-    target: impl LogDensity,
+fn pilot_size(schedule: NutsSettings) -> u64 {
+    if schedule.tune == 0 {
+        0
+    } else {
+        schedule.draws.min(128)
+    }
+}
+
+fn chain<D: LogDensity>(
+    make: &impl Fn() -> D,
     schedule: NutsSettings,
     index: u64,
     seed: u64,
     start: &[f64],
-) -> Result<Vec<ChainDraw>, InferenceError> {
-    let mut settings = LowRankNutsSettings {
-        num_tune: schedule.tune,
-        num_draws: schedule.draws,
-        seed,
-        ..LowRankNutsSettings::default()
-    };
-    settings.adapt_options.step_size_settings.target_accept = 0.9;
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut sampler = settings
-        .new_chain(index, CpuMath::new(Target(target)), &mut rng)
-        .map_err(|error| InferenceError::Sampler(error.into()))?;
-    sampler
-        .set_position(start)
-        .map_err(|error| InferenceError::Sampler(error.into()))?;
-    for _ in 0..schedule.tune {
-        sampler
-            .draw()
+) -> Result<ChainRun, InferenceError> {
+    let pilots = pilot_size(schedule);
+    let mut attempt_seed = seed;
+    let mut retries = StdRng::seed_from_u64(seed ^ 0x8271_b818_9e61_af8d);
+    let mut tuning = NutsTuning::Fast;
+    'attempt: loop {
+        let mut settings = LowRankNutsSettings {
+            num_tune: schedule.tune,
+            num_draws: schedule.draws + pilots,
+            maxdepth: tuning.max_depth(),
+            seed: attempt_seed,
+            ..LowRankNutsSettings::default()
+        };
+        settings.adapt_options.step_size_settings.target_accept = tuning.target_accept();
+        let mut rng = StdRng::seed_from_u64(attempt_seed);
+        let mut sampler = settings
+            .new_chain(index, CpuMath::new(Target(make())), &mut rng)
             .map_err(|error| InferenceError::Sampler(error.into()))?;
-    }
+        sampler
+            .set_position(start)
+            .map_err(|error| InferenceError::Sampler(error.into()))?;
+        let final_window = schedule.tune - schedule.tune / 8;
+        for draw in 0..schedule.tune {
+            if draw >= final_window
+                && let Some(next) = tuning.tighter()
+            {
+                let (_, _, stats, progress) = sampler
+                    .expanded_draw()
+                    .map_err(|error| InferenceError::Sampler(error.into()))?;
+                // After mass adaptation, an error of this size already
+                // makes one end of a reversible step practically unreachable.
+                if progress.diverging || stats.adapt.step_size.max_energy_error.abs() > 25.0 {
+                    tuning = next;
+                    attempt_seed = retries.random();
+                    continue 'attempt;
+                }
+            } else {
+                sampler
+                    .draw()
+                    .map_err(|error| InferenceError::Sampler(error.into()))?;
+            }
+        }
 
-    (0..schedule.draws)
-        .map(|_| {
-            let (position, _, stats, progress) = sampler
-                .expanded_draw()
+        // Select on discarded transitions under the frozen adaptation, never
+        // on retained draws. The final rung retains every outcome.
+        for _ in 0..pilots {
+            let (_, progress) = sampler
+                .draw()
                 .map_err(|error| InferenceError::Sampler(error.into()))?;
-            // E-BFMI compares energies after the trajectory's momentum refresh.
-            let energy = stats.point.energy - stats.point.energy_error;
-            Ok(ChainDraw {
-                position,
-                energy,
-                divergent: progress.diverging,
+            if progress.diverging
+                && let Some(next) = tuning.tighter()
+            {
+                tuning = next;
+                attempt_seed = retries.random();
+                continue 'attempt;
+            }
+        }
+        let draws = (0..schedule.draws)
+            .map(|_| {
+                let (position, _, stats, progress) = sampler
+                    .expanded_draw()
+                    .map_err(|error| InferenceError::Sampler(error.into()))?;
+                // Use energy after the trajectory's momentum refresh.
+                let energy = stats.point.energy - stats.point.energy_error;
+                Ok(ChainDraw {
+                    position,
+                    energy,
+                    divergent: progress.diverging,
+                })
             })
-        })
-        .collect()
+            .collect::<Result<_, InferenceError>>()?;
+        return Ok(ChainRun { tuning, draws });
+    }
 }
 
 #[cfg(test)]
@@ -207,12 +295,15 @@ mod tests {
         };
         let run = nuts(|| CorrelatedNormal, settings, &[])?;
         assert_eq!(
-            run.chains.iter().map(Vec::len).collect::<Vec<_>>(),
+            run.chains
+                .iter()
+                .map(|chain| chain.draws.len())
+                .collect::<Vec<_>>(),
             [300, 300]
         );
         for chain in run.chains {
             let mut sum = [0.0; 2];
-            for draw in chain {
+            for draw in chain.draws {
                 assert!(draw.energy.is_finite());
                 for (total, x) in sum.iter_mut().zip(draw.position) {
                     *total += x;

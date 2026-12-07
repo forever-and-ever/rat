@@ -85,6 +85,7 @@ pub fn plan_route(graph: &Graph, evidence: bool) -> Result<Route, Error> {
 pub fn infer(graph: &Graph, settings: Settings) -> Result<Ensemble, Error> {
     let (route, nuts) = plan(graph, settings.evidence)?;
     let mut chain_ends = Vec::new();
+    let mut chain_tuning = Vec::new();
     let mut suspect = Vec::new();
     let mut log_evidence = None;
     let mut positions = Vec::new();
@@ -151,7 +152,8 @@ pub fn infer(graph: &Graph, settings: Settings) -> Result<Ensemble, Error> {
                 let mut energies = Vec::with_capacity(draws);
                 let mut divergent = Vec::with_capacity(draws);
                 for chain in run.chains {
-                    for draw in chain {
+                    chain_tuning.push(chain.tuning);
+                    for draw in chain.draws {
                         let mut position = Position {
                             continuous: draw.position,
                             discrete: vec![0; density.dimensions.discrete].into(),
@@ -260,6 +262,7 @@ pub fn infer(graph: &Graph, settings: Settings) -> Result<Ensemble, Error> {
         columns,
         draws,
         chain_ends,
+        chain_tuning,
         seed: settings.seed,
         route,
         log_prior: prior,

@@ -11,7 +11,7 @@ use std::{
 };
 
 pub use rat_engine::compile::Route;
-use rat_engine::readout::SuspectReason;
+use rat_engine::{infer::NutsTuning, readout::SuspectReason};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -23,6 +23,8 @@ use crate::{
 
 const RECENT_REVISIONS: u32 = 8;
 const DRAW_BYTES: u64 = 8;
+const MANIFEST_FORMAT: u32 = 2;
+const TUNING_EPOCH: u32 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -157,12 +159,26 @@ enum SuspectRecord {
     ParetoKUnavailable,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct StoredNutsTuning(#[serde(with = "NutsTuningWire")] pub NutsTuning);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "NutsTuning", rename_all = "snake_case")]
+enum NutsTuningWire {
+    Fast,
+    Careful,
+    Thorough,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
     #[serde(with = "RouteWire")]
     pub route: Route,
     pub draws: u32,
     pub chain_boundaries: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain_tuning: Vec<StoredNutsTuning>,
     pub nodes: Vec<NodeColumn>,
     pub diagnostics: Diagnostics,
     pub densities: Option<DensityColumns>,
@@ -170,9 +186,15 @@ pub struct Layout {
 }
 
 impl Layout {
-    fn value_count(&self) -> Option<u64> {
+    fn value_count(&self, epoch: u32) -> Option<u64> {
         let chains = &self.chain_boundaries;
-        if self.draws == 0
+        let tuning_count = if epoch < TUNING_EPOCH {
+            0
+        } else {
+            chains.len().saturating_sub(1)
+        };
+        if self.chain_tuning.len() != tuning_count
+            || self.draws == 0
             || self.nodes.is_empty()
             || (!chains.is_empty()
                 && (self.route != Route::Nuts
@@ -320,7 +342,7 @@ impl Cache {
             }
             bytes = bytes.saturating_add(size);
             let path = dir.join("manifest.toml");
-            let manifest = disk::read::<Manifest>(&path);
+            let manifest = disk::read_versions::<Manifest>(&path, 1..=MANIFEST_FORMAT);
             // A cache entry with an unreadable manifest is disposable.
             let recent = if let Ok(Some(manifest)) = manifest {
                 let mut recent = false;
@@ -382,7 +404,8 @@ impl Claim<'_> {
     pub fn read(&self, origin: Origin) -> Result<Option<Ensemble<'_>>> {
         let dir = self.cache.ensemble_dir(&self.key);
         let path = dir.join("manifest.toml");
-        let Some(mut manifest) = disk::read::<Manifest>(&path)? else {
+        let Some(mut manifest) = disk::read_versions::<Manifest>(&path, 1..=MANIFEST_FORMAT)?
+        else {
             if disk::absent(fs::metadata(&dir), &dir)?.is_some() {
                 return Err(Fault::Corrupt {
                     path,
@@ -397,7 +420,7 @@ impl Claim<'_> {
         };
         let count = manifest
             .layout
-            .value_count()
+            .value_count(self.inputs.epoch)
             .and_then(|n| n.checked_mul(DRAW_BYTES))
             .ok_or_else(invalid)?;
         let file = dir.join("draws.f64");
@@ -452,7 +475,7 @@ impl Claim<'_> {
         values: impl IntoIterator<Item = f64>,
     ) -> Result<()> {
         let count = layout
-            .value_count()
+            .value_count(self.inputs.epoch)
             .ok_or_else(|| Fault::Input("invalid Ensemble layout".into()))?;
         let bytes = count.checked_mul(DRAW_BYTES).ok_or(Fault::CacheFull)?;
         let manifest = Manifest {
@@ -501,7 +524,7 @@ impl Claim<'_> {
 
 impl Cache {
     fn admit(&self, manifest: &Manifest, draw_bytes: u64, key: &EnsembleKey) -> Result<String> {
-        let text = disk::encode(manifest)?;
+        let text = disk::encode_versioned(manifest, MANIFEST_FORMAT)?;
         let bytes = draw_bytes.saturating_add(u64::try_from(text.len()).unwrap_or(u64::MAX));
         if bytes > self.ceiling
             || self.prune_locked(bytes, Some(key))?.saturating_add(bytes) > self.ceiling

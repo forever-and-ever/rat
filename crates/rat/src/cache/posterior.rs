@@ -9,7 +9,7 @@ use crate::{Fault, Result};
 
 use super::{
     Cache, Claim, DensityColumns, Diagnostics, Ensemble as StoredEnsemble, Inputs, Layout,
-    NodeColumn, Origin, StoredSuspectReason,
+    NodeColumn, Origin, StoredNutsTuning, StoredSuspectReason,
 };
 
 impl Cache {
@@ -151,6 +151,12 @@ fn layout(graph: &Graph, ensemble: &Ensemble) -> Result<Layout> {
         route: ensemble.route,
         draws,
         chain_boundaries,
+        chain_tuning: ensemble
+            .chain_tuning
+            .iter()
+            .copied()
+            .map(StoredNutsTuning)
+            .collect(),
         nodes,
         diagnostics: Diagnostics { suspect },
         densities,
@@ -203,6 +209,11 @@ fn decode(entry: &mut StoredEnsemble<'_>, graph: &Graph, seed: u64) -> Result<En
         columns,
         draws,
         chain_ends,
+        chain_tuning: layout
+            .chain_tuning
+            .into_iter()
+            .map(|entry| entry.0)
+            .collect(),
         seed,
         route: layout.route,
         log_prior,

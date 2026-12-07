@@ -1,14 +1,19 @@
 use std::{collections::BTreeMap, iter::repeat_n};
 
+use rat_engine::{compile::CACHE_EPOCH, infer::NutsTuning};
+
 use crate::configuration::InferenceSettings;
 use crate::data::{Author, CheckedRevision, Commit, RevisionNo, RevisionReason};
 
 use super::{
-    Cache, Data, Diagnostics, Fault, Inputs, Layout, NodeColumn, Origin, Result, Route, Seed,
+    Cache, Data, DensityColumns, Diagnostics, Fault, Inputs, Layout, NodeColumn, Origin, Result,
+    Route, Seed, StoredNutsTuning,
 };
 
 #[test]
 fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
+    let draws = 25_000_u16;
+    let values = 3 * usize::from(draws);
     let root = tempfile::tempdir().map_err(anyhow::Error::from)?;
     let data = Data::new(&root.path().join("data"));
     let slug = "holder".parse()?;
@@ -33,7 +38,7 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
         revision: RevisionNo::FIRST,
     };
     let inputs = Inputs {
-        epoch: 1,
+        epoch: CACHE_EPOCH,
         model: source,
         attachments: BTreeMap::new(),
         gambit: Vec::new(),
@@ -41,9 +46,13 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
         seed: Seed::sandtable(&slug),
     };
     let layout = Layout {
-        route: Route::Forward,
-        draws: 75_000,
-        chain_boundaries: Vec::new(),
+        route: Route::Nuts,
+        draws: u32::from(draws),
+        chain_boundaries: vec![0, u32::from(draws / 2), u32::from(draws)],
+        chain_tuning: vec![
+            StoredNutsTuning(NutsTuning::Fast),
+            StoredNutsTuning(NutsTuning::Thorough),
+        ],
         nodes: vec![NodeColumn {
             node: "x".into(),
             plates: Vec::new(),
@@ -51,20 +60,24 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
             offset: 0,
         }],
         diagnostics: Diagnostics::default(),
-        densities: None,
+        densities: Some(DensityColumns {
+            log_prior: u64::from(draws),
+            log_likelihood: 2 * u64::from(draws),
+        }),
         log_evidence: None,
     };
     let first = cache.claim(inputs.clone())?;
-    first.publish(origin.clone(), layout.clone(), repeat_n(1.0, 75_000))?;
+    first.publish(origin.clone(), layout.clone(), repeat_n(1.0, values))?;
     let mut ensemble = first
         .read(origin.clone())?
         .ok_or_else(|| Fault::Missing("test Ensemble".into()))?;
+    assert_eq!(ensemble.manifest.layout, layout);
     assert_eq!(
         ensemble
             .values()
             .collect::<std::io::Result<Vec<_>>>()
             .map_err(anyhow::Error::from)?,
-        vec![1.0; 75_000]
+        vec![1.0; values]
     );
 
     let next = cache.claim(Inputs {
@@ -72,12 +85,12 @@ fn retention_respects_live_claims_and_the_ceiling() -> Result<()> {
         ..inputs.clone()
     })?;
     assert!(matches!(
-        next.publish(origin.clone(), layout.clone(), repeat_n(0.0, 75_000)),
+        next.publish(origin.clone(), layout.clone(), repeat_n(0.0, values)),
         Err(Fault::CacheFull)
     ));
     drop(ensemble);
     drop(first);
-    next.publish(origin.clone(), layout, repeat_n(0.0, 75_000))?;
+    next.publish(origin.clone(), layout, repeat_n(0.0, values))?;
     assert!(cache.claim(inputs)?.read(origin)?.is_none());
     Ok(())
 }

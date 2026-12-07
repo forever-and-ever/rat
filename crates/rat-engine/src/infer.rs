@@ -15,7 +15,7 @@ use nuts_rs::rand::{
     distr::{Distribution, Open01},
 };
 
-pub use nuts::{ChainDraw, NutsRun, NutsSettings, nuts};
+pub use nuts::{ChainDraw, ChainRun, NutsRun, NutsSettings, NutsTuning, nuts};
 pub use smc::{LogParts, Particle, Position, SmcRun, TemperedTarget, smc};
 
 /// Evaluation state local to one sampler worker.
