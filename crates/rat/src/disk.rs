@@ -26,10 +26,10 @@ pub enum Fault {
     Missing(String),
     #[error("{0}")]
     Conflict(String),
-    #[error("inference not yet available")]
-    InferenceUnavailable,
     #[error("inference: {0}")]
     Inference(String),
+    #[error("two Ensemble computations are in flight; retry when one finishes")]
+    InferenceBusy,
     #[error("no room for this Ensemble within the cache ceiling")]
     CacheFull,
     #[error("Rat is handling four requests; retry when a slot opens")]

@@ -189,7 +189,7 @@ impl Execute for Ask {
             &args.queries,
             budget,
         )?;
-        Projection::new(answer)
+        Ok(Projection::new(answer)?.with_belief())
     }
 }
 
@@ -420,8 +420,8 @@ impl Fault {
             Self::Input(_) => "invalid_input",
             Self::Missing(_) => "not_found",
             Self::Conflict(_) => "conflict",
-            Self::InferenceUnavailable => "inference_unavailable",
             Self::Inference(_) => "inference_failed",
+            Self::InferenceBusy => "inference_busy",
             Self::CacheFull => "cache_full",
             Self::Busy => "busy",
             Self::Configuration(_) => "configuration",

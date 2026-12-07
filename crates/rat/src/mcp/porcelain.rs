@@ -8,7 +8,13 @@ use crate::{Fault, Result};
 /// A selected tool result; neither renderer selects or truncates content.
 pub(super) struct Projection {
     value: Value,
-    outline: Option<&'static str>,
+    form: Form,
+}
+
+enum Form {
+    Record,
+    Outline(&'static str),
+    Belief,
 }
 
 impl Projection {
@@ -25,12 +31,17 @@ impl Projection {
     pub(super) const fn from_object(value: Value) -> Self {
         Self {
             value,
-            outline: None,
+            form: Form::Record,
         }
     }
 
     pub(super) const fn with_outline(mut self, field: &'static str) -> Self {
-        self.outline = Some(field);
+        self.form = Form::Outline(field);
+        self
+    }
+
+    pub(super) const fn with_belief(mut self) -> Self {
+        self.form = Form::Belief;
         self
     }
 
@@ -43,7 +54,7 @@ impl Projection {
         let Value::Object(fields) = &self.value else {
             return out;
         };
-        if let Some(key) = self.outline
+        if let Form::Outline(key) = self.form
             && let Some(outline) = fields.get(key).and_then(Value::as_object)
         {
             let name = cell(fields.get("sandtable"));
@@ -83,14 +94,76 @@ impl Projection {
                 }
             }
             for (field, value) in fields {
-                if field != key && field != "sandtable" && field != "revision" {
+                if field == "targets"
+                    && let Some(report) = value.as_object()
+                {
+                    belief(&mut out, report, "target");
+                } else if field != key && field != "sandtable" && field != "revision" {
                     field_line(&mut out, field, value, "");
                 }
             }
+        } else if matches!(self.form, Form::Belief) {
+            belief(&mut out, fields, "query");
         } else {
             record(&mut out, fields, "");
         }
         out
+    }
+}
+
+fn belief(out: &mut String, report: &Map<String, Value>, label: &str) {
+    match report.get("status").and_then(Value::as_str) {
+        Some("pending") => {
+            let _ = writeln!(out, "route {} · pending", cell(report.get("route")));
+        }
+        Some("unavailable") => {
+            let _ = writeln!(
+                out,
+                "belief unavailable · {} · {}",
+                cell(report.get("code")),
+                cell(report.get("message"))
+            );
+        }
+        Some("ready") if let Some(belief) = report.get("belief").and_then(Value::as_object) => {
+            let suspect = list(belief.get("suspect"), "; ");
+            let route = cell(belief.get("route"));
+            if suspect.is_empty() {
+                let _ = writeln!(out, "route {route} · not suspect");
+            } else {
+                let _ = writeln!(out, "route {route} · suspect: {suspect}");
+            }
+            if let Some(weight) = belief.get("reweight").and_then(Value::as_object) {
+                let kind = cell(weight.get("kind"));
+                if let Some(k) = weight.get("pareto_k") {
+                    let _ = writeln!(out, "PSIS · {kind} · Pareto k {}", scalar(k));
+                } else {
+                    let _ = writeln!(out, "PSIS · {kind}");
+                }
+            }
+            if let Some(answers) = belief.get("answers").and_then(Value::as_array) {
+                if answers
+                    .iter()
+                    .all(|answer| answer.get("kind").and_then(Value::as_str) == Some("summary"))
+                {
+                    let _ = writeln!(
+                        out,
+                        "{label} | mean | p5 | p25 | p50 | p75 | p95 | sd | draws | unit"
+                    );
+                    for answer in answers {
+                        let row = [
+                            "query", "mean", "p5", "p25", "p50", "p75", "p95", "sd", "draws",
+                            "unit",
+                        ]
+                        .map(|key| cell(answer.get(key)))
+                        .join(" | ");
+                        let _ = writeln!(out, "{row}");
+                    }
+                } else {
+                    rows(out, answers, "");
+                }
+            }
+        }
+        _ => record(out, report, ""),
     }
 }
 

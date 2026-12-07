@@ -245,6 +245,11 @@ draws that satisfy it. The answer reports their count, even if their total
 weight is zero. No estimate is reported when no weight remains or either
 operand of a correlation is constant.
 
+Without explicit queries, the MCP reads each Target element: quantiles for
+numeric values, probabilities for Bool values and each Level. One readout
+admits at most 128 queries; select explicit queries to read a subset of larger
+Targets. A pending readout reports its route while the Ensemble is computed.
+
 ## Explanation law
 
 | Text | Required on | Word cap |

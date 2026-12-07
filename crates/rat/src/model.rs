@@ -113,7 +113,7 @@ pub(crate) fn checked(
     })
 }
 
-fn attachment_bytes(
+pub(crate) fn attachment_bytes(
     table: &Sandtable,
     bindings: &Bindings,
     pending: &Unpublished,
@@ -150,8 +150,10 @@ pub(crate) fn canonical_operations(
     Ok(ops.iter().map(|op| op.value.to_string()).collect())
 }
 
-fn parse_operations(operations: &[String]) -> Result<Vec<At<Operation>>> {
-    collect_errors(operations.iter().enumerate().map(|(i, operation)| {
+pub(crate) fn parse_operations<'a>(
+    operations: impl IntoIterator<Item = &'a String>,
+) -> Result<Vec<At<Operation>>> {
+    collect_errors(operations.into_iter().enumerate().map(|(i, operation)| {
         syntax::parse_operation(operation).map_err(|diagnostics| {
             Fault::Input(format!(
                 "operation {}:\n{}",
