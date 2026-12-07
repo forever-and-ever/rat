@@ -95,7 +95,14 @@ impl Unary {
             Self::Floor => x.floor(),
             Self::Ceil => x.ceil(),
             Self::Logit => x.ln() - (-x).ln_1p(),
-            Self::InvLogit => 1.0 / (1.0 + (-x).exp()),
+            Self::InvLogit => {
+                let exp = (-x.abs()).exp();
+                if x < 0.0 {
+                    exp / (1.0 + exp)
+                } else {
+                    1.0 / (1.0 + exp)
+                }
+            }
             Self::Softplus => x.max(0.0) + (-x.abs()).exp().ln_1p(),
         }
     }
@@ -236,15 +243,23 @@ impl Reduction {
             Self::Min => values.fold(f64::INFINITY, |x, y| Binary::Min.apply(x, y)),
             Self::Max => values.fold(f64::NEG_INFINITY, |x, y| Binary::Max.apply(x, y)),
             Self::LogSumExp => {
-                let max = Self::Max.apply(values.clone(), extent);
-                if max.is_finite() {
-                    max + values.map(|x| (x - max).exp()).sum::<f64>().ln()
-                } else {
-                    max
-                }
+                let (max, sum) = softmax_parts(values);
+                max + sum.ln()
             }
         }
     }
+}
+
+fn softmax_parts(values: impl Iterator<Item = f64> + Clone) -> (f64, f64) {
+    let max = values
+        .clone()
+        .fold(f64::NEG_INFINITY, |x, y| Binary::Max.apply(x, y));
+    let sum = if max.is_finite() {
+        values.map(|x| (x - max).exp()).sum()
+    } else {
+        1.0
+    };
+    (max, sum)
 }
 
 #[expect(
@@ -1004,8 +1019,19 @@ fn reduce_adjoint(
                                 .map(|i| values[i])
                                 .product::<f64>();
                     }
-                    return;
+                } else {
+                    // A product can round to zero while its partials do not.
+                    let log_product: f64 = indices.clone().map(|i| values[i].abs().ln()).sum();
+                    for i in indices {
+                        let sign = if out.is_sign_negative() == values[i].is_sign_negative() {
+                            1.0
+                        } else {
+                            -1.0
+                        };
+                        previous[i] += slope * sign * (log_product - values[i].abs().ln()).exp();
+                    }
                 }
+                return;
             }
             for i in indices {
                 previous[i] += slope * out / values[i];
@@ -1017,9 +1043,11 @@ fn reduce_adjoint(
             }
         }
         Reduction::LogSumExp => {
-            if out.is_finite() {
+            // The log normalizer may round to the maximum for large offsets.
+            let (max, sum) = softmax_parts(indices.clone().map(|i| values[i]));
+            if max.is_finite() {
                 for i in indices {
-                    previous[i] += slope * (values[i] - out).exp();
+                    previous[i] += slope * ((values[i] - max).exp() / sum);
                 }
             }
         }
@@ -1029,6 +1057,26 @@ fn reduce_adjoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_normalizer_does_not_distort_contraction_adjoint() -> Result<(), Fault> {
+        let mut program = Program::default();
+        let state = Axis::Enumeration(0);
+        program.axis(state, 2)?;
+        let logits = program.input(&[state])?;
+        let density = program.reduce(Reduction::LogSumExp, logits.value(), state)?;
+        let mut workspace = program.workspace();
+        workspace.input_mut(logits)?.fill(-1e300);
+        workspace.forward();
+        workspace.reverse(density)?;
+        assert!(
+            workspace
+                .gradient(logits.value())?
+                .iter()
+                .all(|&x| (x - 0.5).abs() < 1e-15)
+        );
+        Ok(())
+    }
 
     #[test]
     fn plated_contraction_agrees_with_scalar_value_and_finite_differences() -> Result<(), Fault> {
