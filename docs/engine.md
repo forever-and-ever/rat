@@ -152,11 +152,12 @@ coordinatewise monotonicity in every parameter.
 
 ## Diagnostics
 
-For NUTS, each monitored draw column reports the larger of the
-rank-normalized and folded split R̂, bulk and tail effective sample size
-(ESS), and Monte Carlo standard errors for means and requested quantiles
-(Vehtari et al. 2021). Energy Bayesian fraction of missing information
-(E-BFMI; Betancourt 2016) and counts of divergent transitions are per chain.
+For chained NUTS draws, diagnostics include the larger of the rank-normalized
+and folded split R̂ and bulk and tail effective sample size (ESS) for each
+monitored column. These diagnostics estimate Monte Carlo standard errors
+for means and requested quantiles (Vehtari et al. 2021). Energy Bayesian
+fraction of missing information (E-BFMI; Betancourt 2016) and counts of
+divergent transitions are per chain.
 
 An Ensemble is suspect when any applicable check fails: R̂ ≤ 1.01, bulk
 and tail ESS ≥ 400, no divergent transitions, E-BFMI ≥ 0.3, and Pareto
@@ -167,10 +168,14 @@ with every readout taken from the Ensemble.
 
 ## What-ifs
 
-A Gambit on the forward route runs its model forward with the base seed. On
-the other routes, a Gambit that changes only priors of conditioned root nodes
-reweights the base Ensemble by the prior ratio with Pareto-smoothed importance
-sampling and is accepted when k̂ ≤ 0.7; any other Gambit runs its model.
+A Gambit on the forward route runs its model forward with the base seed.
+On the other routes, reuse the base Ensemble only for changes confined to
+conditioned root priors with no mass outside their base support. Reweight
+the base draws by the prior ratio with Pareto-smoothed importance sampling.
+Reuse requires positive overlap and a passing importance diagnostic. A
+prior change with identical sampled ratios runs its model rather than
+inferring that the ratio is constant on unexplored support. The readout
+uses the normalized weights without resampling.
 
 ## Drivers
 
@@ -178,12 +183,14 @@ For a target expression T, each random node X receives the share of
 Var(T) it explains, Var(E[T | X]) / Var(T). The given-data estimator
 (Plischke, Borgonovo and Smith 2013, §8) divides the sum of squares between
 bins by the total sum of squares. Use ⌈√N⌉ equal-count bins, moving each
-boundary past any tied values. Bool and Level draws are grouped by value;
-a numeric node over plates enters through the mean of its elements.
-For a bin of size n, subtract (1 − n/N) times its sample variance from
-the between-bin sum of squares to correct inflation from noisy bin means.
-Clamp negative estimates to zero. The estimate is unavailable for constant
-targets or singleton bins.
+boundary past any tied values. Group Bool and Level draws by value. For
+a node over plates, use the mean of its elements; use level proportions
+for a Level node rather than averaging codes. For a bin of size n, subtract
+(1 − n/N) times its sample variance from the between-bin sum of squares
+to correct inflation from noisy bin means. For weighted draws, use
+positive-mass draws to form bins and compute the means, variance and
+finite-count correction with their weights. Clamp negative estimates to
+zero. The estimate is unavailable for constant targets or singleton bins.
 
 On NUTS and SMC, power-scaling sensitivity (Kallioinen et al. 2024) reports
 the mean absolute slope of the cumulative Jensen–Shannon distance of T
