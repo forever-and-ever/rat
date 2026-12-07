@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     check::{self, NodeId},
-    infer::InferenceError,
+    infer::{InferenceError, NutsTuning},
     program::Fault,
     readout::{ReadoutError, SuspectReason},
     syntax::{self, At, Model, Operation},
@@ -25,7 +25,7 @@ pub use run::{
     GradientProgram, evaluate_query, gradient_program, infer, log_prior_ratio, plan_route,
 };
 
-pub const CACHE_EPOCH: u32 = 1;
+pub const CACHE_EPOCH: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Route {
@@ -66,6 +66,7 @@ pub struct Ensemble {
     pub columns: Vec<Box<[f64]>>,
     pub draws: usize,
     pub chain_ends: Vec<usize>,
+    pub chain_tuning: Vec<NutsTuning>,
     pub seed: u64,
     pub route: Route,
     pub log_prior: Option<Box<[f64]>>,

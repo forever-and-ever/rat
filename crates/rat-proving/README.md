@@ -19,12 +19,14 @@ chain. Reference chain boundaries are retained. The standard deviation MCSE
 is the mean MCSE of squared deviations divided by twice the sample standard
 deviation. Quantile MCSE uses rank-effective sample size. The combined MCSE
 is the quadrature sum of the two sources' errors. Any crossing fails the
-case; convergence or importance warnings are printed separately.
+case; convergence or importance warnings and the sampling rung for each
+chain are printed separately.
 
 SBC uses 16 posterior draws per replication. NUTS takes four evenly spaced
 draws from each of four chains, with randomized offsets. A replication with
 bulk or tail ESS below 32 in any test quantity moves to the predeclared
-longer run; remaining inadequate ESS, divergences and low E-BFMI are counted.
+longer run. The output counts inadequate ESS, divergences and low E-BFMI
+separately after that check.
 SMC takes one draw per independently initialized particle population.
 Truth generators are independent of Rat. Each case tests two parameter
 quantities and the joint log likelihood; tied ranks are randomized. The

@@ -12,7 +12,7 @@ use rat_engine::{
     check::{Attachments, Graph},
     compile::{self, Ensemble, Route, Settings},
     numeric::ScalarFamily,
-    readout::diagnose,
+    readout::{SuspectReason, diagnose},
 };
 
 use super::conformance::column;
@@ -118,6 +118,10 @@ fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Res
     let mut hist = [[0; POSTERIOR + 1]; QUANTITIES];
     let mut analytic = [0; POSTERIOR + 1];
     let mut suspect = 0;
+    let mut divergent = 0;
+    let mut low_bfmi = 0;
+    let mut low_ess = 0;
+    let mut transitions = 0;
     let mut extended = 0;
     let mut names = [""; QUANTITIES];
     for trial in 0..trials {
@@ -130,7 +134,11 @@ fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Res
             .map_err(|e| format!("replication {trial}: {e}"))?;
         let draws =
             sample(&graph, &sim, &mut rng).map_err(|e| format!("replication {trial}: {e}"))?;
-        suspect += usize::from(draws.suspect);
+        suspect += usize::from(draws.suspect());
+        divergent += usize::from(draws.divergences != 0);
+        low_bfmi += usize::from(draws.low_bfmi);
+        low_ess += usize::from(draws.low_ess);
+        transitions += draws.divergences;
         extended += usize::from(draws.extended);
         for ((hist, draws), truth) in hist.iter_mut().zip(&draws.columns).zip(sim.truths) {
             let less = draws.iter().filter(|&&x| x < truth).count();
@@ -161,6 +169,9 @@ fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Res
             control.p, control.crossings
         );
     }
+    println!(
+        "sbc-diagnostics\t{scenario}\tdivergent replications={divergent}\tdivergent transitions={transitions}\tlow E-BFMI={low_bfmi}\tlow ESS={low_ess}"
+    );
     let verdict = if failed { "FAIL" } else { "PASS" };
     println!("sbc\t{scenario}\t{verdict}\t{trials}\t{extended}\t{suspect}");
     Ok(!failed)
@@ -168,13 +179,23 @@ fn calibrate(scenario: Scenario, trials: usize, bands: &Bands, seed: u64) -> Res
 
 struct Batched {
     columns: [[f64; POSTERIOR]; QUANTITIES],
-    suspect: bool,
+    divergences: usize,
+    low_bfmi: bool,
+    low_ess: bool,
     extended: bool,
+}
+
+impl Batched {
+    fn suspect(&self) -> bool {
+        self.divergences > 0 || self.low_bfmi || self.low_ess
+    }
 }
 
 fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Batched> {
     let mut columns = [[0.0; POSTERIOR]; QUANTITIES];
-    let mut suspect = false;
+    let mut divergences = 0;
+    let mut low_bfmi = false;
+    let mut low_ess = false;
     let mut extended = false;
     match simulated.route {
         Route::Smc => {
@@ -226,14 +247,15 @@ fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Ba
                     extended = true;
                     continue;
                 }
-                suspect = !adequate
-                    || ensemble.suspect.iter().any(|reason| {
-                        matches!(
-                            reason,
-                            rat_engine::readout::SuspectReason::Divergences { .. }
-                                | rat_engine::readout::SuspectReason::EnergyBfmi { .. }
-                        )
-                    });
+                low_ess = !adequate;
+                for reason in &ensemble.suspect {
+                    match *reason {
+                        SuspectReason::Divergences { count, .. } => divergences += count,
+                        SuspectReason::EnergyBfmi { .. }
+                        | SuspectReason::EnergyBfmiUnavailable { .. } => low_bfmi = true,
+                        _ => {}
+                    }
+                }
                 for (chain, &last) in ensemble.chain_ends.iter().enumerate() {
                     let first = if chain == 0 {
                         0
@@ -256,7 +278,9 @@ fn sample(graph: &Graph, simulated: &Simulated, rng: &mut impl Rng) -> Result<Ba
     }
     Ok(Batched {
         columns,
-        suspect,
+        divergences,
+        low_bfmi,
+        low_ess,
         extended,
     })
 }

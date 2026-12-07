@@ -3,7 +3,8 @@
 Rat stores files under the platform directories that `ApplicationPaths`
 resolves for `moe.eternalist.rat`. On Linux these are `~/.config/rat`,
 `~/.local/share/rat`, `~/.local/state/rat`, `~/.cache/rat` and
-`$XDG_RUNTIME_DIR/rat`. Every TOML file carries `format = 1`. Rat reads only
+`$XDG_RUNTIME_DIR/rat`. Every TOML file carries a format number. Ensemble
+manifests use `format = 2`; other files use `format = 1`. Rat reads only
 formats it knows; a format change raises the number, keeps reading the
 previous one, and writes only the new one.
 
@@ -182,12 +183,16 @@ unsigned integer and written as 16 lowercase hexadecimal digits.
 `draws.f64` holds little-endian f64 values: for each node in
 manifest order, for each element in row-major plate order, every draw. The
 manifest records the key's inputs, the route, the draw count, chain
-boundaries, each node's plates, extents and offset, the diagnostics, and the
+boundaries, each node's plates, extents and offset, the diagnostics, the
 offsets of the log-prior and log-likelihood columns, and the log evidence
 when computed. For an LKJ node, the last extent is K(K + 1)/2 for its
 packed row-major Cholesky lower triangle; its other extents follow the
 declared plates. Offsets count f64 values. Chain boundaries start at zero
 and end at the draw count; the list is empty for draws without chains.
+Format 2 adds `chain_tuning`, one entry per retained chain in boundary order:
+`fast` (target acceptance 0.90, depth 10), `careful` (0.95, depth 10) or
+`thorough` (0.99, depth 12). Draws without chains omit it. Rat can read
+format 1 manifests, but their engine epoch prevents reuse.
 Diagnostics retain typed suspect reasons.
 
 A process computing an Ensemble holds an exclusive lock on its claim file;

@@ -56,6 +56,7 @@ fn reads_conditioned_plate_draws_and_admits_only_dominated_reuse() -> TestResult
         columns: vec![cash, flag, vec![0.0; N].into_boxed_slice()],
         draws: N,
         chain_ends: Vec::new(),
+        chain_tuning: Vec::new(),
         route: Route::Smc,
         seed: 32,
         log_prior: Some(
