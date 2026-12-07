@@ -35,7 +35,7 @@ mod gui;
 pub fn run() -> Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
-        [] => return gui::run(inference::Unavailable),
+        [] => return gui::run(inference::Engine::default()),
         [argument] if argument == "--version" || argument == "-V" => {
             println!("rat {}", env!("CARGO_PKG_VERSION"));
         }

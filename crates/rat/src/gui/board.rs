@@ -9,7 +9,7 @@ use rat_engine::{
 };
 
 use crate::{
-    inference::{Answer, Belief},
+    inference::{Answer, AnswerValue, Belief},
     layout::{self, Cluster, Edge, Layout, Point},
     mailbox::Flare,
     state::SandtableSight,
@@ -183,11 +183,11 @@ pub(super) struct View<'a> {
 }
 
 impl View<'_> {
-    fn summary<'a>(belief: Option<&'a Belief>, node: &Vertex) -> Option<&'a Answer> {
-        belief?
+    fn summaries<'a>(belief: &'a Belief, node: &'a Vertex) -> impl Iterator<Item = &'a Answer> {
+        belief
             .answers
             .iter()
-            .find(|answer| node.queries.contains(&answer.query))
+            .filter(|answer| node.queries.contains(&answer.query))
     }
 }
 
@@ -413,10 +413,14 @@ fn paint(ui: &mut Ui, arena: Rect, camera: Camera, view: &View<'_>) {
                     color,
                 );
             }
-            if let Some(answer) = View::summary(view.belief, node)
-                && let Some(statistic) = answer.statistics.first()
+            if let Some(belief) = view.belief
+                && let Some(answer) = View::summaries(belief, node).next()
+                && let Some(value) = match answer.value {
+                    AnswerValue::Summary { p50, .. } => Some(format!("Median {p50:.3}")),
+                    AnswerValue::Scalar { value, .. } => Some(format!("{:.1}%", 100.0 * value)),
+                    _ => None,
+                }
             {
-                let value = format!("{} {:.3}", statistic.statistic, statistic.value);
                 region.text(
                     rect.center() + vec2(0.0, 15.0),
                     Align2::CENTER_TOP,
@@ -449,15 +453,40 @@ fn paint(ui: &mut Ui, arena: Rect, camera: Camera, view: &View<'_>) {
                 .selection
                 .first()
                 .and_then(|name| view.diagram.node(name))
-                && let Some(answer) = View::summary(Some(belief), node)
             {
-                let text = answer
-                    .statistics
-                    .iter()
-                    .map(|statistic| format!("{} {:.4}", statistic.statistic, statistic.value))
-                    .collect::<Vec<_>>()
-                    .join("  ·  ");
-                let _statistics = ui.label(TypeRole::Body.text(text));
+                for answer in View::summaries(belief, node) {
+                    let text = match &answer.value {
+                        AnswerValue::Summary {
+                            mean,
+                            sd,
+                            p5,
+                            p25,
+                            p50,
+                            p75,
+                            p95,
+                        } => {
+                            format!(
+                                "Mean {mean:.4} · SD {sd:.4} · p5 {p5:.4} · p25 {p25:.4} · p50 {p50:.4} · p75 {p75:.4} · p95 {p95:.4}"
+                            )
+                        }
+                        AnswerValue::Scalar { value, .. } => {
+                            format!("{} = {:.1}%", answer.query, 100.0 * value)
+                        }
+                        AnswerValue::Quantiles { quantiles } => quantiles
+                            .iter()
+                            .map(|quantile| {
+                                format!("p{} {:.4}", 100.0 * quantile.probability, quantile.value)
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                        AnswerValue::NoEstimate { reason } => format!("{}: {reason}", answer.query),
+                    };
+                    let text = answer
+                        .unit
+                        .as_ref()
+                        .map_or_else(|| text.clone(), |unit| format!("{text} {unit}"));
+                    let _statistics = ui.label(TypeRole::Body.text(text));
+                }
             }
         }
     }
