@@ -230,5 +230,6 @@ Papers and manuals are kept under the gitignored `references/` per
 `scripts/numeric-reference` regenerates the mpmath tables under
 `crates/rat-engine/tests/numeric/`. The engine checks special functions
 and quantiles against those tables and checks analytic gradients against
-central differences. `crates/rat-proving` holds posteriordb conformance and
-simulation-based calibration. Timing runs go through Slurm.
+central differences. [The proving ground](../crates/rat-proving/README.md) holds posteriordb
+conformance and simulation-based calibration. [Results](../crates/rat-proving/REPORT.md)
+report statistical verdicts and Slurm timings.

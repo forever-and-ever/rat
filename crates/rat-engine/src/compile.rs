@@ -21,7 +21,9 @@ use crate::{
     syntax::{self, At, Model, Operation},
 };
 
-pub use run::{evaluate_query, infer, log_prior_ratio, plan_route};
+pub use run::{
+    GradientProgram, evaluate_query, gradient_program, infer, log_prior_ratio, plan_route,
+};
 
 pub const CACHE_EPOCH: u32 = 1;
 

@@ -1,0 +1,26 @@
+question "How do treatment effects differ across schools?"
+
+plate school = rows("eight-schools.csv")
+
+se[school] = column("eight-schools.csv", "se")
+  gloss "Standard errors of the observed estimates"
+
+mu ~ Normal(mean: 0, sd: 5)
+  gloss "Population treatment effect"
+  because "Reference population prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/eight_schools_centered.stan"
+
+tau ~ HalfStudentT(dof: 1, scale: 5)
+  gloss "Between school deviation"
+  because "Reference half Cauchy prior" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/eight_schools_centered.stan"
+
+theta[school] ~ Normal(mean: mu, sd: tau) centred
+  gloss "Treatment effect at each school"
+
+estimates[school] ~ Normal(mean: theta[school], sd: se[school]) = column("eight-schools.csv", "y")
+  gloss "Published treatment effect estimate"
+  because "School treatment estimates" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/eight_schools.json.zip"
+
+target theta

@@ -1,0 +1,22 @@
+question "How does learning alter the probability of a shock?"
+
+plate trial = rows("dogs.csv")
+a ~ Beta(alpha: 1, beta: 1)
+  gloss "Probability multiplier for prior shocks"
+
+b ~ Beta(alpha: 1, beta: 1)
+  gloss "Probability multiplier for prior avoidance"
+
+shock[trial] = column("dogs.csv", "shock")
+  gloss "Number of previous shocks for the same dog"
+
+avoid[trial] = column("dogs.csv", "avoid")
+  gloss "Number of previous avoidances for the same dog"
+
+shock_record[trial] ~ Bernoulli(p: a ^ shock[trial] * b ^ avoid[trial]) = column("dogs.csv", "y")
+  gloss "Observed shock outcome"
+  because "Trial outcomes with lagged per dog counts" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/dogs.json.zip"
+
+target a
+target b

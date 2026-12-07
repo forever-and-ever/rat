@@ -3088,6 +3088,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rat-proving"
+version = "0.1.0"
+dependencies = [
+ "eternalist-rat-engine",
+ "rand",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "raw-cpuid"
 version = "11.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

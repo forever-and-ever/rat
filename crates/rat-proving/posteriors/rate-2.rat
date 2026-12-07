@@ -1,0 +1,24 @@
+question "What is the success rate?"
+
+plate study = rows("rate-2.csv")
+
+theta1 ~ Beta(alpha: 1, beta: 1)
+  gloss "First success probability"
+
+theta2 ~ Beta(alpha: 1, beta: 1)
+  gloss "Second success probability"
+
+delta = theta1 - theta2
+  gloss "Difference in success probabilities"
+
+hits1[study] ~ Binomial(n: 10, p: theta1) = column("rate-2.csv", "k1")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_2_data.json.zip"
+
+hits2[study] ~ Binomial(n: 10, p: theta2) = column("rate-2.csv", "k2")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_2_data.json.zip"
+
+target delta

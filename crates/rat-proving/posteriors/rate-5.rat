@@ -1,0 +1,28 @@
+question "What is the success rate?"
+
+plate study = rows("rate-5.csv")
+
+theta ~ Beta(alpha: 1, beta: 1)
+  gloss "Common success probability"
+
+hits1[study] ~ Binomial(n: 10, p: theta) = column("rate-5.csv", "k1")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_5_data.json.zip"
+
+hits2[study] ~ Binomial(n: 10, p: theta) = column("rate-5.csv", "k2")
+  gloss "Observed successes"
+  because "Trial size and observed successes" data by owner
+  source "PosteriorDB data" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/data/data/Rate_5_data.json.zip"
+
+postpredk1 ~ Binomial(n: 10, p: theta)
+  gloss "Predictive successes in the replicated sample"
+  because "Replicate observed trial size" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/Rate_5_model.stan"
+
+postpredk2 ~ Binomial(n: 10, p: theta)
+  gloss "Predictive successes in the replicated sample"
+  because "Replicate observed trial size" reference by owner
+  source "Stan reference" "https://github.com/stan-dev/posteriordb/tree/91027f9cdd13b7e76283fec3f2898f59d4b83ec4/posterior_database/models/stan/Rate_5_model.stan"
+
+target theta
